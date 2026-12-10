@@ -1,4 +1,4 @@
-name: Dependabot Auto-Merge
+name: Dependabot Direct-Merge
 
 on:
   pull_request:
@@ -13,13 +13,14 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  group: dependabot-direct-merge-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  auto-merge:
+  direct-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
       - name: Read Dependabot metadata
@@ -28,10 +29,45 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Enable auto-merge for passing dependency updates
+      - name: Wait for passing checks and conflict-free merge
         if: ${{ contains(fromJSON('["version-update:semver-major","version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type) }}
-        uses: peter-evans/enable-pull-request-automerge@v3
+        uses: actions/github-script@v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          pull-request-number: ${{ github.event.pull_request.number }}
-          merge-method: merge
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const pullNumber = context.payload.pull_request.number;
+            const accepted = new Set(['success', 'neutral', 'skipped']);
+
+            for (let attempt = 0; attempt < 120; attempt++) {
+              const { data: pull } = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+              if (pull.state !== 'open') return;
+              if (pull.mergeable === false) throw new Error('Merge conflicts detected');
+
+              const checks = await github.paginate(github.rest.checks.listForRef, {
+                owner, repo, ref: pull.head.sha, per_page: 100,
+              });
+              const ciChecks = checks.filter((check) => check.name !== 'direct-merge' && check.name !== 'Dependabot Direct-Merge');
+              const failed = ciChecks.find((check) => check.status === 'completed' && !accepted.has(check.conclusion));
+              if (failed) throw new Error(`Check failed: ${failed.name}`);
+
+              const { data: status } = await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: pull.head.sha });
+              if (status.total_count > 0 && ['failure', 'error'].includes(status.state)) {
+                throw new Error(`Commit status failed: ${status.state}`);
+              }
+
+              const checksComplete = ciChecks.every((check) => check.status === 'completed' && accepted.has(check.conclusion));
+              const statusComplete = status.total_count === 0 || status.state === 'success';
+              if (pull.mergeable === true && ciChecks.length > 0 && checksComplete && statusComplete) {
+                core.info('Checks passed and the PR is conflict-free');
+                return;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 15000));
+            }
+            throw new Error('Timed out waiting for passing checks');
+
+      - name: Merge passing dependency update
+        if: ${{ contains(fromJSON('["version-update:semver-major","version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type) }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge "$GITHUB_REPOSITORY/pull/${{ github.event.pull_request.number }}" --merge --delete-branch
