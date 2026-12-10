@@ -28,19 +28,11 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify auto-merge bot token
-        env:
-          DEPENDABOT_AUTOMERGE_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN }}
-        if: ${{ contains(fromJSON('["version-update:semver-major","version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type) && env.DEPENDABOT_AUTOMERGE_TOKEN == '' }}
-        run: |
-          echo "::error::Configure the DEPENDABOT_AUTOMERGE_TOKEN Actions secret with a dedicated GitHub bot token before enabling Dependabot auto-merge."
-          exit 1
-
       - name: Approve passing dependency updates
         if: ${{ contains(fromJSON('["version-update:semver-major","version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type) }}
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             await github.rest.pulls.createReview({
               owner: context.repo.owner,
@@ -53,6 +45,6 @@ jobs:
         if: ${{ contains(fromJSON('["version-update:semver-major","version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type) }}
         uses: peter-evans/enable-pull-request-automerge@v3
         with:
-          token: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           pull-request-number: ${{ github.event.pull_request.number }}
           merge-method: merge
