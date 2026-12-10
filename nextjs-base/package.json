@@ -27,7 +27,7 @@
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-hook-form": "^7.92.0",
+    "react-hook-form": "^7.93.0",
     "resend": "^6.39.0",
     "sharp": "^0.35.6",
     "stripe": "^23.2.0",
