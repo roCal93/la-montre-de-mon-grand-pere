@@ -47,7 +47,7 @@ jobs:
               const checks = await github.paginate(github.rest.checks.listForRef, {
                 owner, repo, ref: pull.head.sha, per_page: 100,
               });
-              const ciChecks = checks.filter((check) => check.name !== 'direct-merge' && check.name !== 'Dependabot Direct-Merge');
+              const ciChecks = checks.filter((check) => check.workflowName !== 'Dependabot Direct-Merge');
               const failed = ciChecks.find((check) => check.status === 'completed' && !accepted.has(check.conclusion));
               if (failed) throw new Error(`Check failed: ${failed.name}`);
 
@@ -70,4 +70,4 @@ jobs:
         if: ${{ contains(fromJSON('["version-update:semver-major","version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type) }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge "$GITHUB_REPOSITORY/pull/${{ github.event.pull_request.number }}" --merge --delete-branch
+        run: gh pr merge "${{ github.event.pull_request.number }}" -R "$GITHUB_REPOSITORY" --merge --delete-branch
