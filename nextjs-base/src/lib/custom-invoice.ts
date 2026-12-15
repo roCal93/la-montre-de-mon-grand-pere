@@ -2,6 +2,7 @@ import { formatPrice } from '@/lib/currency'
 import {
   asText,
   formatFrDate,
+  normalizeCurrency,
   splitAddressLines,
   type InvoicePdfData,
 } from '@/lib/invoice-pdf'
@@ -39,6 +40,7 @@ export interface CustomInvoice {
   subtotal?: number | null
   discountAmount?: number | null
   total?: number | null
+  currency?: string | null
   paymentMethod?: string | null
   paidAt?: string | null
   notes?: string | null
@@ -84,6 +86,7 @@ export function customInvoiceToPdfData(invoice: CustomInvoice): InvoicePdfData {
       ? Math.max(0, subtotal - discountAmount)
       : toNumber(invoice.total)
 
+  const currency = normalizeCurrency(invoice.currency)
   const customerEmail =
     asText(invoice.customerEmail, '') || asText(invoice.customer?.email, '')
   const customerPhone = asText(invoice.customerPhone, '')
@@ -104,7 +107,7 @@ export function customInvoiceToPdfData(invoice: CustomInvoice): InvoicePdfData {
   }
 
   const totalRows: InvoicePdfData['totalRows'] = [
-    { label: 'Sous-total', value: formatPrice(subtotal) },
+    { label: 'Sous-total', value: formatPrice(subtotal, currency) },
   ]
   if (discountAmount > 0) {
     const discountLabel = asText(invoice.discountLabel, '')
@@ -115,7 +118,7 @@ export function customInvoiceToPdfData(invoice: CustomInvoice): InvoicePdfData {
         : ''
     totalRows.push({
       label: `Remise${discountDetail}`,
-      value: `- ${formatPrice(discountAmount)}`,
+      value: `- ${formatPrice(discountAmount, currency)}`,
     })
   }
 
@@ -152,6 +155,7 @@ export function customInvoiceToPdfData(invoice: CustomInvoice): InvoicePdfData {
     }),
     totalRows,
     total,
+    currency,
     notes: asText(invoice.notes, '') || undefined,
     footerLines,
   }

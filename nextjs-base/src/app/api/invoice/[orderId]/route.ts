@@ -9,6 +9,7 @@ import {
   getPaymentMethodLabel,
   isInvoiceServiceRequest,
   isPdfTimeoutError,
+  normalizeCurrency,
   renderInvoicePdfBuffer,
   type InvoicePdfData,
 } from '@/lib/invoice-pdf'
@@ -47,6 +48,7 @@ interface Order {
   subtotal: number
   shippingCost: number
   total: number
+  currency?: string
 }
 
 function getInvoiceNumber(order: Order): string {
@@ -68,6 +70,7 @@ function orderToPdfData(order: Order): InvoicePdfData {
     ? `${asText(shippingAddress.firstName, '')} ${asText(shippingAddress.lastName, '')}`.trim()
     : ''
   const shippingPhone = asText(shippingAddress?.phone, '')
+  const currency = normalizeCurrency(order.currency)
 
   const addressLines = shippingAddress
     ? [
@@ -100,14 +103,17 @@ function orderToPdfData(order: Order): InvoicePdfData {
       }
     }),
     totalRows: [
-      { label: 'Sous-total', value: formatPrice(order.subtotal) },
+      { label: 'Sous-total', value: formatPrice(order.subtotal, currency) },
       {
         label: 'Livraison',
         value:
-          order.shippingCost === 0 ? 'Offerte' : formatPrice(order.shippingCost),
+          order.shippingCost === 0
+            ? 'Offerte'
+            : formatPrice(order.shippingCost, currency),
       },
     ],
     total: order.total,
+    currency,
     footerLines: [
       `Paiement : ${getPaymentMethodLabel()}`,
       `Date de règlement : ${formatFrDate(order.paidAt || order.createdAt)}`,

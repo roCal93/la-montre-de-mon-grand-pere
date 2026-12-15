@@ -73,8 +73,15 @@ export interface InvoicePdfData {
   /** Rows displayed above the final total (subtotal, shipping, discount…). */
   totalRows: InvoicePdfTotalRow[]
   total: number
+  /** ISO 4217 code (default EUR). */
+  currency?: string
   notes?: string
   footerLines: string[]
+}
+
+export function normalizeCurrency(value: unknown): string {
+  const code = typeof value === 'string' ? value.trim().toUpperCase() : ''
+  return /^[A-Z]{3}$/.test(code) ? code : 'EUR'
 }
 
 export function asText(value: unknown, fallback = '-'): string {
@@ -544,6 +551,7 @@ export function InvoicePdfDocument({
   const lines = Array.isArray(data.lines) ? data.lines : []
   const customerAddressLines = customer.addressLines ?? []
   const notes = asText(data.notes, '')
+  const currency = normalizeCurrency(data.currency)
 
   return createElement(
     Document,
@@ -718,12 +726,12 @@ export function InvoicePdfDocument({
             createElement(
               Text,
               { style: [styles.cell, styles.cellUnitPrice] },
-              formatPrice(unitPrice)
+              formatPrice(unitPrice, currency)
             ),
             createElement(
               Text,
               { style: [styles.cell, styles.cellTotalCol] },
-              formatPrice(unitPrice * quantity)
+              formatPrice(unitPrice * quantity, currency)
             )
           )
         }),
@@ -762,7 +770,7 @@ export function InvoicePdfDocument({
             createElement(
               Text,
               { style: styles.totalValueFinal },
-              formatPrice(data.total)
+              formatPrice(data.total, currency)
             )
           )
         )

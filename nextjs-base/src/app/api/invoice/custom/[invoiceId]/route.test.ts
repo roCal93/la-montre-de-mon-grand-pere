@@ -18,7 +18,7 @@ vi.mock('@/lib/strapi-session-cookie', () => ({
 }))
 
 vi.mock('@/lib/currency', () => ({
-  formatPrice: (value: number) => `${value} EUR`,
+  formatPrice: (value: number, currency = 'EUR') => `${value} ${currency}`,
 }))
 
 vi.mock('@react-pdf/renderer', () => ({
@@ -197,6 +197,32 @@ describe('GET /api/invoice/custom/[invoiceId]', () => {
     expect(pdfText).toContain('Paiement : Virement bancaire')
     expect(pdfText).toContain('Statut : En attente de règlement')
     expect(pdfText).not.toContain('Stripe')
+  })
+
+  it('formats every amount in the invoice currency', async () => {
+    getCurrentStrapiUserMock.mockResolvedValue({
+      id: 42,
+      email: 'jeanne@example.com',
+      username: 'jeanne',
+    })
+    vi.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ data: [{ ...sampleInvoice, currency: 'chf' }] }),
+        { status: 200 }
+      )
+    )
+    const getRendered = renderDocumentOnBuffer()
+
+    await GET(new NextRequest('http://localhost/'), {
+      params: Promise.resolve({ invoiceId: 'inv_abcdef12' }),
+    })
+
+    const pdfText = collectPdfText(getRendered()).join(' ')
+    expect(pdfText).toContain('250 CHF')
+    expect(pdfText).toContain('300 CHF')
+    expect(pdfText).toContain('- 30 CHF')
+    expect(pdfText).toContain('270 CHF')
+    expect(pdfText).not.toContain('EUR')
   })
 })
 

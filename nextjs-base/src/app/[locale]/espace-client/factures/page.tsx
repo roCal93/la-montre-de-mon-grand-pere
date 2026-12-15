@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { formatPrice } from '@/lib/currency'
+import { normalizeCurrency } from '@/lib/invoice-pdf'
 
 interface InvoiceLine {
   label: string
@@ -14,6 +15,7 @@ interface Invoice {
   createdAt: string
   invoice_status: string
   total?: number | null
+  currency?: string | null
   lineItems?: InvoiceLine[]
   watchFile?: { reference?: string | null } | null
 }
@@ -129,7 +131,10 @@ export default async function FacturesPage({
                       invoice.invoice_status}
                   </span>
                   <p className="font-semibold text-lg text-neutral-900 dark:text-white">
-                    {formatPrice(Number(invoice.total) || 0)}
+                    {formatPrice(
+                      Number(invoice.total) || 0,
+                      normalizeCurrency(invoice.currency)
+                    )}
                   </p>
                   <a
                     href={`/api/invoice/custom/${invoice.documentId}`}

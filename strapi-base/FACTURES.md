@@ -15,7 +15,9 @@ du collection type **Order**.
      sert aussi de destinataire si **E-mail du client** est vide.
    - **Dossier montre concerné** (optionnel) : sa référence est imprimée sur la facture.
    - **Lignes** (au moins une) : libellé, description, quantité, prix unitaire.
-   - **Remise** : type `montant` (en €) ou `pourcentage`, valeur, libellé optionnel.
+   - **Remise** : type `montant` (dans la devise de la facture) ou `pourcentage`, valeur, libellé optionnel.
+   - **currency** : code ISO à 3 lettres (`eur` par défaut, ex. `chf`, `usd`). Un code
+     invalide retombe sur l'euro.
 3. Laisser le statut en **brouillon** tant que la facture n'est pas finalisée.
 4. Passer le statut en **émise** (ou **payée**) pour déclencher l'émission.
 
