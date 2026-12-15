@@ -135,7 +135,7 @@ const ContactFormBlock = ({
     >
       <div className="w-full rounded-lg p-8">
         {title && (
-          <h2 className="text-2xl font-semibold text-neutral-900 mb-8 text-center">
+          <h2 className="text-2xl font-semibold text-neutral-900 mb-8 text-center dark:text-white">
             {title}
           </h2>
         )}
@@ -143,7 +143,7 @@ const ContactFormBlock = ({
         <div className="flex flex-col gap-10 md:flex-row md:items-start md:justify-between">
           {description && (
             <div className="md:w-1/3 shrink-0 pt-16">
-              <p className="text-neutral-700 whitespace-pre-line text-center">
+              <p className="text-neutral-700 whitespace-pre-line text-center dark:text-neutral-300">
                 {description}
               </p>
             </div>
@@ -157,7 +157,7 @@ const ContactFormBlock = ({
               <div className="flex flex-col gap-2">
                 <label
                   htmlFor="name"
-                  className="text-sm font-medium text-neutral-800"
+                  className="text-sm font-medium text-neutral-800 dark:text-neutral-200"
                 >
                   {nameLabel}
                 </label>
@@ -168,7 +168,7 @@ const ContactFormBlock = ({
                   value={formData.name}
                   onChange={handleChange}
                   required
-                  className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-neutral-900/60 placeholder:text-neutral-500"
+                  className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-neutral-900 shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-neutral-900/60 placeholder:text-neutral-500 dark:border-neutral-600 dark:bg-neutral-800 dark:text-white dark:placeholder:text-neutral-400 dark:focus:ring-white/60"
                   placeholder={namePlaceholder}
                 />
               </div>
@@ -176,7 +176,7 @@ const ContactFormBlock = ({
               <div className="flex flex-col gap-2">
                 <label
                   htmlFor="email"
-                  className="text-sm font-medium text-neutral-800"
+                  className="text-sm font-medium text-neutral-800 dark:text-neutral-200"
                 >
                   {emailLabel}
                 </label>
@@ -187,7 +187,7 @@ const ContactFormBlock = ({
                   value={formData.email}
                   onChange={handleChange}
                   required
-                  className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-neutral-900/60 placeholder:text-neutral-500"
+                  className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-neutral-900 shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-neutral-900/60 placeholder:text-neutral-500 dark:border-neutral-600 dark:bg-neutral-800 dark:text-white dark:placeholder:text-neutral-400 dark:focus:ring-white/60"
                   placeholder={emailPlaceholder}
                 />
               </div>
@@ -213,7 +213,7 @@ const ContactFormBlock = ({
             <div className="flex flex-col gap-2">
               <label
                 htmlFor="message"
-                className="text-sm font-medium text-neutral-800"
+                className="text-sm font-medium text-neutral-800 dark:text-neutral-200"
               >
                 {messageLabel}
               </label>
@@ -224,7 +224,7 @@ const ContactFormBlock = ({
                 onChange={handleChange}
                 required
                 rows={5}
-                className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-neutral-900/60 resize-vertical placeholder:text-neutral-500"
+                className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-neutral-900 shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-neutral-900/60 resize-vertical placeholder:text-neutral-500 dark:border-neutral-600 dark:bg-neutral-800 dark:text-white dark:placeholder:text-neutral-400 dark:focus:ring-white/60"
                 placeholder={messagePlaceholder}
               />
             </div>
@@ -240,12 +240,12 @@ const ContactFormBlock = ({
                   required
                   className="mt-1 h-4 w-4 rounded border border-neutral-300 text-neutral-900 focus:ring-neutral-900/60 dark:border-neutral-600 dark:bg-neutral-800 accent-neutral-900 dark:accent-white"
                 />
-                <label htmlFor="consent" className="text-sm text-neutral-800">
+                <label htmlFor="consent" className="text-sm text-neutral-800 dark:text-neutral-200">
                   {consentText}{' '}
                   <button
                     type="button"
                     onClick={() => setIsPolicyModalOpen(true)}
-                    className="underline underline-offset-2 transition-colors hover:text-neutral-700"
+                    className="underline underline-offset-2 transition-colors hover:text-neutral-700 dark:hover:text-white"
                   >
                     {policyLinkText}
                   </button>
@@ -254,7 +254,7 @@ const ContactFormBlock = ({
               </div>
 
               {rgpdInfoText && (
-                <div className="whitespace-pre-line rounded-md border border-neutral-200 bg-neutral-50 p-4 text-xs text-neutral-700">
+                <div className="whitespace-pre-line rounded-md border border-neutral-200 bg-neutral-50 p-4 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
                   {rgpdInfoText}
                 </div>
               )}
@@ -269,21 +269,21 @@ const ContactFormBlock = ({
                 {isSubmitting ? submittingText : submitButtonText}
               </Button>
               {!formData.consent && consentRequiredText && (
-                <p className="text-xs text-neutral-600">
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">
                   {consentRequiredText}
                 </p>
               )}
             </div>
 
             {submitStatus === 'success' && (
-              <div className="rounded-md border border-green-200 bg-green-50 p-4">
-                <p className="text-sm text-green-800">{successMessage}</p>
+              <div className="rounded-md border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950">
+                <p className="text-sm text-green-800 dark:text-green-300">{successMessage}</p>
               </div>
             )}
 
             {submitStatus === 'error' && (
-              <div className="rounded-md border border-red-200 bg-red-50 p-4">
-                <p className="text-sm text-red-800">{errorMessage}</p>
+              <div className="rounded-md border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950">
+                <p className="text-sm text-red-800 dark:text-red-300">{errorMessage}</p>
               </div>
             )}
           </form>
