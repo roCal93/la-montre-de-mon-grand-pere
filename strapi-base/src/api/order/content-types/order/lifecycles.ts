@@ -4,10 +4,16 @@
  * linked to each purchased product to the buyer's Strapi user account.
  */
 
+import {
+  SENDER_PLAIN_EMAIL_RE,
+  escapeHtml,
+  formatAmount,
+  sendResendEmail as sendSharedResendEmail,
+  toText,
+} from '../../../../utils/resend-email'
+
 type WatchFileUID = 'api::watch-file.watch-file'
 const WATCH_FILE_UID: WatchFileUID = 'api::watch-file.watch-file'
-
-const RESEND_API_URL = 'https://api.resend.com/emails'
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
   commande_confirmee: 'Commande confirmée',
@@ -16,147 +22,12 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   commande_terminee: 'Commande terminée',
 }
 
-const toText = (value: unknown, fallback = ''): string => {
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    return trimmed.length > 0 ? trimmed : fallback
-  }
-  if (typeof value === 'number') {
-    return String(value)
-  }
-  return fallback
-}
-
-const SENDER_PLAIN_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
-const SENDER_NAMED_EMAIL_RE = /^.+<\s*[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+\s*>$/
-
-const normalizeSenderFrom = (value: string): string => {
-  const compact = value.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim()
-
-  // Railway variables are sometimes pasted with wrapping quotes.
-  const unquoted = compact.replace(/^['\"]+|['\"]+$/g, '').trim()
-
-  if (SENDER_PLAIN_EMAIL_RE.test(unquoted) || SENDER_NAMED_EMAIL_RE.test(unquoted)) {
-    return unquoted
-  }
-
-  // Fallback: support malformed "Name email@example.com" and normalize to
-  // "Name <email@example.com>" (or plain email if no name is present).
-  const emailMatch = unquoted.match(/([^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)/)
-  if (!emailMatch) {
-    return unquoted
-  }
-
-  const email = emailMatch[1]
-  const name = unquoted.replace(email, '').trim()
-  return name ? `${name} <${email}>` : email
-}
-
-const formatAmount = (amount: unknown, currency: unknown): string => {
-  const numericAmount =
-    typeof amount === 'number'
-      ? amount
-      : typeof amount === 'string'
-        ? Number.parseFloat(amount)
-        : NaN
-
-  if (!Number.isFinite(numericAmount)) {
-    return '-'
-  }
-
-  const currencyCode = toText(currency, 'EUR').toUpperCase()
-
-  try {
-    return new Intl.NumberFormat('fr-FR', {
-      style: 'currency',
-      currency: currencyCode,
-    }).format(numericAmount)
-  } catch {
-    return `${numericAmount.toFixed(2)} ${currencyCode}`
-  }
-}
-
-const escapeHtml = (value: string): string =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+const sendResendEmail = (payload: Parameters<typeof sendSharedResendEmail>[0]) =>
+  sendSharedResendEmail(payload, '[order lifecycle]')
 
 const statusLabel = (status: unknown): string => {
   const key = toText(status)
   return ORDER_STATUS_LABELS[key] ?? key
-}
-
-async function sendResendEmail(payload: {
-  to: string
-  subject: string
-  html: string
-  text: string
-  attachments?: Array<{
-    filename: string
-    content: string
-  }>
-}): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY
-  const rawFrom = process.env.ORDER_EMAIL_FROM
-  const testRecipient = process.env.ORDER_EMAIL_TEST_RECIPIENT
-  const from = rawFrom ? normalizeSenderFrom(rawFrom) : ''
-
-  const missingEnv: string[] = []
-  if (!apiKey) missingEnv.push('RESEND_API_KEY')
-  if (!rawFrom) missingEnv.push('ORDER_EMAIL_FROM')
-
-  if (missingEnv.length > 0) {
-    strapi.log.warn(
-      `[order lifecycle] Email skipped: missing environment variable(s): ${missingEnv.join(', ')}`
-    )
-    return
-  }
-
-  if (!SENDER_PLAIN_EMAIL_RE.test(from) && !SENDER_NAMED_EMAIL_RE.test(from)) {
-    strapi.log.warn(
-      '[order lifecycle] Email skipped: ORDER_EMAIL_FROM remains invalid after normalization. Expected "email@example.com" or "Name <email@example.com>"'
-    )
-    return
-  }
-
-  const usingResendOnboardingFrom = from
-    .toLowerCase()
-    .includes('onboarding@resend.dev')
-
-  if (usingResendOnboardingFrom && !testRecipient) {
-    strapi.log.warn(
-      '[order lifecycle] Email skipped: ORDER_EMAIL_TEST_RECIPIENT is required when ORDER_EMAIL_FROM uses onboarding@resend.dev'
-    )
-    return
-  }
-
-  const recipient = testRecipient || payload.to
-
-  const response = await fetch(RESEND_API_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from,
-      to: [recipient],
-      subject: payload.subject,
-      html: payload.html,
-      text: payload.text,
-      ...(payload.attachments && payload.attachments.length > 0
-        ? { attachments: payload.attachments }
-        : {}),
-    }),
-  })
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new Error(`Resend send failed (${response.status}): ${text}`)
-  }
 }
 
 async function getOrderInvoiceAttachment(

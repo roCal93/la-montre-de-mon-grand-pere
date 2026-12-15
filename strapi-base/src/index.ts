@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import stripeSync from './extensions/stripeSync';
+import { registerInvoiceLineItemLifecycles } from './api/invoice/utils/line-item-lifecycles';
 
 const WATCH_FILE_LAYOUT_KEY =
   'plugin_content_manager_configuration_content_types::api::watch-file.watch-file';
@@ -420,6 +421,7 @@ export default {
    * run jobs, or perform some special logic.
    */
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    registerInvoiceLineItemLifecycles(strapi);
     warnOrderEmailConfiguration(strapi);
     await ensureUploadAutoOrientation(strapi);
     await cleanupBrokenBlogCategoryLinks(strapi);

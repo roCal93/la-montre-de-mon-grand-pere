@@ -380,6 +380,42 @@ export interface BlocksTextImageBlock extends Struct.ComponentSchema {
   };
 }
 
+export interface InvoiceLineItem extends Struct.ComponentSchema {
+  collectionName: 'components_invoice_line_items';
+  info: {
+    description: 'Prestation ou article factur\u00E9 librement (hors boutique)';
+    displayName: 'Ligne de facture';
+  };
+  attributes: {
+    description: Schema.Attribute.Text;
+    label: Schema.Attribute.String & Schema.Attribute.Required;
+    quantity: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<1>;
+    total: Schema.Attribute.Decimal &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      >;
+    unitPrice: Schema.Attribute.Decimal &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      >;
+  };
+}
+
 export interface SharedButton extends Struct.ComponentSchema {
   collectionName: 'components_shared_buttons';
   info: {
@@ -855,7 +891,7 @@ export interface WatchFileVideoBlock extends Struct.ComponentSchema {
 }
 
 declare module '@strapi/strapi' {
-  export module Public {
+  export namespace Public {
     export interface ComponentSchemas {
       'blocks.background-block': BlocksBackgroundBlock;
       'blocks.blank-block': BlocksBlankBlock;
@@ -867,6 +903,7 @@ declare module '@strapi/strapi' {
       'blocks.product-list-block': BlocksProductListBlock;
       'blocks.text-block': BlocksTextBlock;
       'blocks.text-image-block': BlocksTextImageBlock;
+      'invoice.line-item': InvoiceLineItem;
       'shared.button': SharedButton;
       'shared.carousel-card': SharedCarouselCard;
       'shared.external-link': SharedExternalLink;

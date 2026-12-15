@@ -7,6 +7,7 @@ import { performLogout } from './logout'
 
 const menuItems = [
   { href: '/espace-client/commandes', label: 'Mes commandes' },
+  { href: '/espace-client/factures', label: 'Mes factures' },
   { href: '/espace-client/mes-montres', label: 'Mes montres' },
   { href: '/espace-client/demandes-de-service', label: 'Demandes de service' },
   { href: '/espace-client/favoris', label: 'Favoris' },

@@ -8,6 +8,7 @@ import { performLogout } from './logout'
 const BASE_NAV_ITEMS = [
   { href: '/espace-client/tableau-de-bord', label: 'Tableau de bord' },
   { href: '/espace-client/commandes', label: 'Mes commandes' },
+  { href: '/espace-client/factures', label: 'Mes factures' },
   { href: '/espace-client/mes-montres', label: 'Mes montres' },
   { href: '/espace-client/demandes-de-service', label: 'Demandes de service' },
   { href: '/espace-client/favoris', label: 'Favoris' },
