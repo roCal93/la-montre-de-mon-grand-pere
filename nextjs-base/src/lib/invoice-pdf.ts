@@ -156,6 +156,20 @@ export function getInvoiceIssuer(): InvoiceIssuer {
   }
 }
 
+const DEFAULT_TIMEZONE = 'Europe/Paris'
+
+/** Business time zone used to render dates (servers run in UTC). */
+export function getInvoiceTimeZone(): string {
+  const configured = process.env.COMPANY_TIMEZONE?.trim()
+  if (!configured) return DEFAULT_TIMEZONE
+  try {
+    new Intl.DateTimeFormat('fr-FR', { timeZone: configured })
+    return configured
+  } catch {
+    return DEFAULT_TIMEZONE
+  }
+}
+
 export function formatFrDate(value: unknown, fallback = new Date()): string {
   const parsed = new Date(typeof value === 'string' ? value : NaN)
   const date = Number.isNaN(parsed.getTime()) ? fallback : parsed
@@ -164,6 +178,7 @@ export function formatFrDate(value: unknown, fallback = new Date()): string {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    timeZone: getInvoiceTimeZone(),
   })
 }
 

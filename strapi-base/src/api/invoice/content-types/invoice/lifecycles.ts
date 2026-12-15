@@ -83,8 +83,15 @@ type InvoiceRecord = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const documents = () => strapi.documents(INVOICE_UID as any) as any
 
+// Default invoice date in the business time zone (the server runs in UTC).
 function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10)
+  const timeZone = toText(process.env.INVOICE_TIMEZONE, 'Europe/Paris')
+  try {
+    // en-CA yields YYYY-MM-DD
+    return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  } catch {
+    return new Date().toISOString().slice(0, 10)
+  }
 }
 
 async function generateInvoiceNumber(): Promise<string> {

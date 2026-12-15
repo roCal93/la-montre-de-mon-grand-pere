@@ -199,6 +199,31 @@ describe('GET /api/invoice/custom/[invoiceId]', () => {
     expect(pdfText).not.toContain('Stripe')
   })
 
+  it('renders datetimes in the business time zone (Europe/Paris)', async () => {
+    getCurrentStrapiUserMock.mockResolvedValue({
+      id: 42,
+      email: 'jeanne@example.com',
+      username: 'jeanne',
+    })
+    // 14/12/2026 00:00 Paris, stored by Strapi as UTC the day before.
+    vi.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ ...sampleInvoice, paidAt: '2026-12-13T23:00:00.000Z' }],
+        }),
+        { status: 200 }
+      )
+    )
+    const getRendered = renderDocumentOnBuffer()
+
+    await GET(new NextRequest('http://localhost/'), {
+      params: Promise.resolve({ invoiceId: 'inv_abcdef12' }),
+    })
+
+    const pdfText = collectPdfText(getRendered()).join(' ')
+    expect(pdfText).toContain('Date de règlement : 14 décembre 2026')
+  })
+
   it('formats every amount in the invoice currency', async () => {
     getCurrentStrapiUserMock.mockResolvedValue({
       id: 42,

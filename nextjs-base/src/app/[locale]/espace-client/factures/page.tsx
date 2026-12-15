@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { formatPrice } from '@/lib/currency'
-import { normalizeCurrency } from '@/lib/invoice-pdf'
+import { formatFrDate, normalizeCurrency } from '@/lib/invoice-pdf'
 
 interface InvoiceLine {
   label: string
@@ -93,7 +93,6 @@ export default async function FacturesPage({
             const number =
               invoice.invoiceNumber ||
               `FAC-${invoice.documentId.slice(-8).toUpperCase()}`
-            const date = new Date(invoice.invoiceDate || invoice.createdAt)
 
             return (
               <li
@@ -110,11 +109,7 @@ export default async function FacturesPage({
                     )}
                   </p>
                   <p className="text-sm text-neutral-400">
-                    {date.toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
-                    })}
+                    {formatFrDate(invoice.invoiceDate || invoice.createdAt)}
                     {invoice.watchFile?.reference &&
                       ` · Dossier ${invoice.watchFile.reference}`}
                   </p>
