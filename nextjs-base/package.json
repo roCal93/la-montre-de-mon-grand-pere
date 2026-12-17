@@ -15,7 +15,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@hookform/resolvers": "^7.0.12",
+    "@hookform/resolvers": "^7.0.16",
     "@react-pdf/renderer": "^4.9.0",
     "@stripe/stripe-js": "^10.5.0",
     "@vercel/analytics": "^2.0.1",
