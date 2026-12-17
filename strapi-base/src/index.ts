@@ -183,35 +183,88 @@ async function ensureWatchFileEditLayoutOrder(strapi: Core.Strapi) {
       return;
     }
 
-    const validationIndex = editLayout.findIndex(
-      (row) => row[0]?.name === 'validationAtelier'
+    let hasLayoutChanges = false;
+    const nextEditLayout = [...editLayout];
+    const sharedCustomersIndex = nextEditLayout.findIndex((row) =>
+      row.some((field) => field.name === 'sharedCustomers')
     );
-    const dossierBlocksIndex = editLayout.findIndex((row) => row[0]?.name === 'dossierBlocks');
+    const existingMetadata = configuration.metadatas?.sharedCustomers;
 
-    if (
-      validationIndex === -1 ||
-      dossierBlocksIndex === -1 ||
-      dossierBlocksIndex < validationIndex
-    ) {
-      return;
+    if (sharedCustomersIndex === -1) {
+      const customerIndex = nextEditLayout.findIndex((row) =>
+        row.some((field) => field.name === 'customer')
+      );
+      nextEditLayout.splice(
+        customerIndex === -1 ? nextEditLayout.length : customerIndex + 1,
+        0,
+        [{ name: 'sharedCustomers', size: 12 }]
+      );
+      hasLayoutChanges = true;
     }
 
-    const nextEditLayout = [...editLayout];
-    const [dossierBlocksRow] = nextEditLayout.splice(dossierBlocksIndex, 1);
-    nextEditLayout.splice(validationIndex, 0, dossierBlocksRow);
+    const validationIndex = nextEditLayout.findIndex((row) =>
+      row.some((field) => field.name === 'validationAtelier')
+    );
+    const dossierBlocksIndex = nextEditLayout.findIndex((row) =>
+      row.some((field) => field.name === 'dossierBlocks')
+    );
+    if (
+      validationIndex !== -1 &&
+      dossierBlocksIndex !== -1 &&
+      dossierBlocksIndex > validationIndex
+    ) {
+      const [dossierBlocksRow] = nextEditLayout.splice(dossierBlocksIndex, 1);
+      nextEditLayout.splice(validationIndex, 0, dossierBlocksRow);
+      hasLayoutChanges = true;
+    }
+
+    const nextMetadata = {
+      ...(configuration.metadatas ?? {}),
+      sharedCustomers: {
+        ...existingMetadata,
+        edit: {
+          ...existingMetadata?.edit,
+          label: 'Comptes partagés via QR',
+          description:
+            "Comptes supplémentaires autorisés à consulter ce dossier après scan du QR code. L'acheteur reste dans Customer.",
+          visible: true,
+          editable: true,
+          mainField: 'username',
+        },
+        list: {
+          ...existingMetadata?.list,
+          label: 'Comptes partagés via QR',
+          searchable: true,
+          sortable: false,
+        },
+      },
+    };
+    const hasMetadataChanges =
+      existingMetadata?.edit?.label !== 'Comptes partagés via QR' ||
+      existingMetadata?.edit?.description !==
+        "Comptes supplémentaires autorisés à consulter ce dossier après scan du QR code. L'acheteur reste dans Customer." ||
+      existingMetadata?.edit?.visible !== true ||
+      existingMetadata?.edit?.editable !== true ||
+      existingMetadata?.edit?.mainField !== 'username' ||
+      existingMetadata?.list?.label !== 'Comptes partagés via QR' ||
+      existingMetadata?.list?.searchable !== true ||
+      existingMetadata?.list?.sortable !== false;
+
+    if (!hasLayoutChanges && !hasMetadataChanges) {
+      return;
+    }
 
     configuration.layouts = {
       ...configuration.layouts,
       edit: nextEditLayout,
     };
+    configuration.metadatas = nextMetadata;
 
     await db('strapi_core_store_settings')
       .where({ key: WATCH_FILE_LAYOUT_KEY })
       .update({ value: JSON.stringify(configuration) });
 
-    strapi.log.info(
-      '[bootstrap] Normalized watch-file edit layout: dossierBlocks before validationAtelier'
-    );
+    strapi.log.info('[bootstrap] Updated watch-file edit layout metadata');
   } catch (error) {
     strapi.log.error('[bootstrap] Failed to normalize watch-file edit layout:', error);
   }
