@@ -10,7 +10,7 @@ const MODEL_UID: UID = 'api::watch-file.watch-file'
 
 function mergePopulate(
   queryPopulate: unknown,
-  requiredPopulate: Record<string, true>
+  requiredPopulate: Record<string, unknown>
 ) {
   if (!queryPopulate) return requiredPopulate
   if (queryPopulate === '*') return queryPopulate
@@ -55,7 +55,14 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       ...sanitizedQuery,
       ...(isAdmin && adminAll
         ? {}
-        : { filters: { customer: { id: { $eq: user.id } } } }),
+        : {
+            filters: {
+              $or: [
+                { customer: { id: { $eq: user.id } } },
+                { sharedCustomers: { id: { $eq: user.id } } },
+              ],
+            },
+          }),
       populate: mergePopulate(sanitizedQuery.populate, {
         publicBeforeImage: true,
         publicAfterImage: true,
@@ -64,7 +71,13 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       }),
     })
 
-    return { data: entries, meta: {} }
+    const safeEntries = entries.map((entry: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(entry).filter(([key]) => key !== 'sharedCustomers')
+      )
+    )
+
+    return { data: safeEntries, meta: {} }
   },
 
   async findOne(ctx) {
@@ -89,7 +102,7 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       if (!entry) return ctx.notFound('Dossier introuvable')
 
       // Strip sensitive fields even if accidentally populated by the caller.
-      const PRIVATE_FIELDS = new Set(['customer', 'order'])
+      const PRIVATE_FIELDS = new Set(['customer', 'sharedCustomers', 'order'])
       const publicEntry = Object.fromEntries(
         Object.entries(entry as Record<string, unknown>).filter(
           ([key]) => !PRIVATE_FIELDS.has(key)
@@ -104,6 +117,7 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       documentId: id,
       populate: mergePopulate(sanitizedQuery.populate, {
         customer: true,
+        sharedCustomers: { fields: ['id'] },
         product: true,
       }),
     })
@@ -111,19 +125,32 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
     if (!entry) return ctx.notFound('Dossier introuvable')
 
     const customerId = (entry.customer as { id: number } | null)?.id
-    if (customerId !== user.id && !isAdmin) return ctx.forbidden('Accès refusé')
+    const sharedCustomers = entry.sharedCustomers as
+      | Array<{ id: number }>
+      | undefined
+    const hasSharedAccess = sharedCustomers?.some(
+      (customer) => customer.id === user.id
+    )
+    if (customerId !== user.id && !hasSharedAccess && !isAdmin) {
+      return ctx.forbidden('Accès refusé')
+    }
 
-    return { data: entry }
+    return {
+      data: {
+        ...(entry as Record<string, unknown>),
+        sharedCustomers: hasSharedAccess ? [{ id: user.id }] : [],
+      },
+    }
   },
 
   /**
    * Called by Next.js webhook and usable as manual fallback.
-   * Assigns an existing watch-file to a Strapi user account and optionally links an order.
+   * Shares an existing watch-file with a Strapi user account and optionally links an order.
    *
    * Body (minimum):
    * - one watch-file selector: watchFileDocumentId OR productDocumentId
    * - one customer selector: customerId OR customerDocumentId OR customerEmail
-   * Optional: orderDocumentId, force (default true)
+   * Optional: orderDocumentId
    */
   async assignCustomer(ctx) {
     const configuredAssignSecret = process.env.CLAIM_ASSIGN_SECRET
@@ -157,7 +184,6 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       customerDocumentId,
       customerEmail,
       orderDocumentId,
-      force,
     } =
       ctx.request.body as {
         watchFileDocumentId?: string
@@ -167,7 +193,6 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
         customerDocumentId?: string
         customerEmail?: string
         orderDocumentId?: string
-        force?: boolean
       }
 
     if (!watchFileDocumentId && !watchFileId && !productDocumentId) {
@@ -182,7 +207,6 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       )
     }
 
-    const shouldForce = force !== false
     const parsedWatchFileId =
       typeof watchFileId === 'string'
         ? Number.parseInt(watchFileId, 10)
@@ -235,35 +259,56 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
     }
 
     let watchFile:
-      | { documentId: string; customer?: { id: number } | null }
+      | {
+          documentId: string
+          customer?: { id: number } | null
+          sharedCustomers?: Array<{ id: number }>
+        }
       | undefined
 
     if (watchFileDocumentId) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       watchFile = await (strapi.documents(MODEL_UID) as any).findOne({
         documentId: watchFileDocumentId,
-        populate: ['customer'],
+        populate: {
+          customer: true,
+          sharedCustomers: { fields: ['id'] },
+        },
       })
     } else if (typeof parsedWatchFileId === 'number' && Number.isInteger(parsedWatchFileId)) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const watchFiles = await (strapi.documents(MODEL_UID) as any).findMany({
         filters: { id: { $eq: parsedWatchFileId } },
-        populate: ['customer'],
+        populate: {
+          customer: true,
+          sharedCustomers: { fields: ['id'] },
+        },
         limit: 1,
       })
       watchFile = watchFiles[0] as
-        | { documentId: string; customer?: { id: number } | null }
+        | {
+            documentId: string
+            customer?: { id: number } | null
+            sharedCustomers?: Array<{ id: number }>
+          }
         | undefined
     } else {
       // Find the watch-file linked to this product
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const watchFiles = await (strapi.documents(MODEL_UID) as any).findMany({
         filters: { product: { documentId: { $eq: productDocumentId } } },
-        populate: ['customer'],
+        populate: {
+          customer: true,
+          sharedCustomers: { fields: ['id'] },
+        },
         limit: 1,
       })
       watchFile = watchFiles[0] as
-        | { documentId: string; customer?: { id: number } | null }
+        | {
+            documentId: string
+            customer?: { id: number } | null
+            sharedCustomers?: Array<{ id: number }>
+          }
         | undefined
     }
 
@@ -271,17 +316,23 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       return ctx.send({ success: false, reason: 'watch_file_not_found' })
     }
 
-    const currentCustomerId = watchFile.customer?.id
-    if (currentCustomerId && currentCustomerId !== user.id && !shouldForce) {
+    const alreadyLinked =
+      watchFile.customer?.id === user.id ||
+      watchFile.sharedCustomers?.some((customer) => customer.id === user.id) ===
+        true
+    if (alreadyLinked && !orderDocumentId) {
       return ctx.send({
-        success: false,
-        reason: 'already_assigned',
+        success: true,
         watchFileDocumentId: watchFile.documentId,
-        currentCustomerId,
+        customerId: user.id,
+        customerDocumentId: user.documentId ?? null,
+        customerEmail: user.email ?? null,
       })
     }
 
-    const updateData: Record<string, unknown> = { customer: user.id }
+    const updateData: Record<string, unknown> = alreadyLinked
+      ? {}
+      : { sharedCustomers: { connect: [user.id] } }
     if (orderDocumentId) {
       updateData.order = { connect: [{ documentId: orderDocumentId }] }
     }
@@ -298,8 +349,6 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       customerId: user.id,
       customerDocumentId: user.documentId ?? null,
       customerEmail: user.email ?? null,
-      replacedExistingCustomer:
-        typeof currentCustomerId === 'number' && currentCustomerId !== user.id,
     })
   },
 

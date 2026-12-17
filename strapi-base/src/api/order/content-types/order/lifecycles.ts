@@ -117,6 +117,7 @@ type LifecycleOrder = {
   documentId?: string
   customerEmail?: string
   customerName?: string
+  customer?: { id?: number } | null
   order_status?: string
   total?: number
   currency?: string
@@ -326,8 +327,6 @@ export default {
       const orderDocumentId = result.documentId
       const customerEmail = result.customerEmail
 
-      if (!customerEmail) return
-
       // Re-fetch the order with lineItems populated (components are not in event.result)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const order = await (strapi.documents('api::order.order') as any).findOne({
@@ -366,10 +365,25 @@ export default {
 
       if (!lineItems.length) return
 
-      // Find the buyer's Strapi user account by email
-      const users = await strapi
-        .query('plugin::users-permissions.user')
-        .findMany({ where: { email: customerEmail }, limit: 1, select: ['id'] })
+      const linkedCustomerId = order?.customer?.id
+      if (!linkedCustomerId && !customerEmail) return
+
+      // Prefer the authenticated checkout account; fall back to email for legacy orders.
+      const users = linkedCustomerId
+        ? await strapi
+            .query('plugin::users-permissions.user')
+            .findMany({
+              where: { id: linkedCustomerId },
+              limit: 1,
+              select: ['id'],
+            })
+        : await strapi
+            .query('plugin::users-permissions.user')
+            .findMany({
+              where: { email: { $eqi: customerEmail } },
+              limit: 1,
+              select: ['id'],
+            })
       const user = users[0] as { id: number } | undefined
 
       if (!user) {

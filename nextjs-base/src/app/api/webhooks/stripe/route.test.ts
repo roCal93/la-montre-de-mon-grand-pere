@@ -5,12 +5,10 @@ const {
   revalidatePathMock,
   revalidateTagMock,
   validateStripeWebhookSignatureMock,
-  checkRateLimitMock,
 } = vi.hoisted(() => ({
   revalidatePathMock: vi.fn(),
   revalidateTagMock: vi.fn(),
   validateStripeWebhookSignatureMock: vi.fn(),
-  checkRateLimitMock: vi.fn(),
 }))
 
 vi.mock('next/cache', () => ({
@@ -20,10 +18,6 @@ vi.mock('next/cache', () => ({
 
 vi.mock('@/lib/webhook-validation', () => ({
   validateStripeWebhookSignature: validateStripeWebhookSignatureMock,
-}))
-
-vi.mock('@/lib/rate-limit', () => ({
-  checkRateLimit: checkRateLimitMock,
 }))
 
 import { POST } from './route'
@@ -37,13 +31,6 @@ describe('POST /api/webhooks/stripe', () => {
     revalidatePathMock.mockReset()
     revalidateTagMock.mockReset()
     validateStripeWebhookSignatureMock.mockReset()
-    checkRateLimitMock.mockReset()
-    checkRateLimitMock.mockResolvedValue({
-      allowed: true,
-      remaining: 0,
-      resetAt: Date.now() + 1000,
-      source: 'memory',
-    })
   })
 
   it('returns 400 when stripe-signature header is missing', async () => {
@@ -98,14 +85,7 @@ describe('POST /api/webhooks/stripe', () => {
     expect(revalidateTagMock).not.toHaveBeenCalled()
   })
 
-  it('returns 200 and skips processing when event id is duplicated', async () => {
-    checkRateLimitMock.mockResolvedValue({
-      allowed: false,
-      remaining: 0,
-      resetAt: Date.now() + 1000,
-      source: 'memory',
-    })
-
+  it('is idempotent when Stripe redelivers an event for an existing order', async () => {
     validateStripeWebhookSignatureMock.mockReturnValue({
       id: 'evt_duplicate',
       type: 'checkout.session.completed',
@@ -121,7 +101,14 @@ describe('POST /api/webhooks/stripe', () => {
       },
     })
 
-    const fetchSpy = vi.spyOn(global, 'fetch')
+    const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ documentId: 'order_existing_1' }],
+        }),
+        { status: 200 }
+      )
+    )
 
     const req = new NextRequest('http://localhost:3000/api/webhooks/stripe', {
       method: 'POST',
@@ -134,7 +121,7 @@ describe('POST /api/webhooks/stripe', () => {
 
     const res = await POST(req)
     expect(res.status).toBe(200)
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(revalidatePathMock).not.toHaveBeenCalled()
     expect(revalidateTagMock).not.toHaveBeenCalled()
   })
@@ -244,5 +231,152 @@ describe('POST /api/webhooks/stripe', () => {
       expect.stringContaining('/api/webhook-errors'),
       expect.objectContaining({ method: 'POST' })
     )
+  })
+
+  it('links the order to the authenticated checkout account', async () => {
+    validateStripeWebhookSignatureMock.mockReturnValue({
+      id: 'evt_paid_order',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_account',
+          payment_status: 'paid',
+          shipping_cost: { amount_total: 0 },
+          customer_details: {
+            email: 'different-email@example.com',
+            name: 'Test User',
+          },
+          metadata: {
+            customerId: '42',
+            locale: 'fr',
+            cartItems: JSON.stringify([
+              {
+                id: 1,
+                documentId: 'prod_1',
+                name: 'Montre',
+                slug: 'montre',
+                price: 100,
+                quantity: 1,
+              },
+            ]),
+          },
+        },
+      },
+    })
+
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(
+      async (input, init) => {
+        const url = String(input)
+        if (url.includes('/api/orders?')) {
+          return new Response(JSON.stringify({ data: [] }), { status: 200 })
+        }
+        if (url.endsWith('/api/orders') && init?.method === 'POST') {
+          const payload = JSON.parse(String(init.body))
+          expect(payload.data.customer).toBe(42)
+          return new Response(JSON.stringify({ data: { documentId: 'order_1' } }), {
+            status: 201,
+          })
+        }
+        return new Response('{}', { status: 200 })
+      }
+    )
+
+    const req = new NextRequest('http://localhost:3000/api/webhooks/stripe', {
+      method: 'POST',
+      headers: {
+        'stripe-signature': 'sig_ok',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ id: 'evt_paid_order' }),
+    })
+
+    const res = await POST(req)
+    expect(res.status).toBe(200)
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://strapi.test/api/products/prod_1',
+      expect.objectContaining({ method: 'PUT' })
+    )
+  })
+
+  it('allows Stripe to retry after an order creation failure', async () => {
+    process.env.STRAPI_WEBHOOK_ERROR_COLLECTION = 'webhook-errors'
+    validateStripeWebhookSignatureMock.mockReturnValue({
+      id: 'evt_retry',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_retry',
+          payment_status: 'paid',
+          customer_details: { email: 'client@example.com', name: 'Client' },
+          metadata: {
+            locale: 'fr',
+            cartItems: JSON.stringify([
+              {
+                id: 1,
+                documentId: 'prod_1',
+                name: 'Montre',
+                slug: 'montre',
+                price: 100,
+                quantity: 1,
+              },
+            ]),
+          },
+        },
+      },
+    })
+
+    const fetchSpy = vi.spyOn(global, 'fetch')
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/api/orders?')) {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 })
+      }
+      if (url.endsWith('/api/orders') && init?.method === 'POST') {
+        const attempts = fetchSpy.mock.calls.filter(
+          ([calledUrl, calledInit]) =>
+            String(calledUrl).endsWith('/api/orders') &&
+            calledInit?.method === 'POST'
+        ).length
+        return attempts === 1
+          ? new Response('temporary failure', { status: 500 })
+          : new Response(JSON.stringify({ data: { documentId: 'order_1' } }), {
+              status: 201,
+            })
+      }
+      return new Response('{}', { status: 200 })
+    })
+
+    const req = new NextRequest('http://localhost:3000/api/webhooks/stripe', {
+      method: 'POST',
+      headers: {
+        'stripe-signature': 'sig_ok',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ id: 'evt_retry' }),
+    })
+
+    const failedResponse = await POST(req)
+    expect(failedResponse.status).toBe(500)
+
+    const retryRequest = new NextRequest(
+      'http://localhost:3000/api/webhooks/stripe',
+      {
+        method: 'POST',
+        headers: {
+          'stripe-signature': 'sig_ok',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ id: 'evt_retry' }),
+      }
+    )
+    const retryResponse = await POST(retryRequest)
+
+    expect(retryResponse.status).toBe(200)
+    expect(
+      fetchSpy.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith('/api/orders') && init?.method === 'POST'
+      )
+    ).toHaveLength(2)
   })
 })

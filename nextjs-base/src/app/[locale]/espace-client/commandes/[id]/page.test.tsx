@@ -69,7 +69,7 @@ describe('CommandeDetailPage security', () => {
 
     expect(global.fetch).toHaveBeenCalledWith(
       expect.stringContaining(
-        'filters[customerEmail][$eqi]=owner%40example.com'
+        'filters[$or][1][customerEmail][$eqi]=owner%40example.com'
       ),
       expect.any(Object)
     )

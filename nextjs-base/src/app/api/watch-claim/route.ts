@@ -129,7 +129,6 @@ export async function POST(req: NextRequest) {
       watchFileDocumentId,
       watchFileId,
       customerId: strapiUser.id,
-      force: false,
     }),
     cache: 'no-store',
   }).catch(() => null)

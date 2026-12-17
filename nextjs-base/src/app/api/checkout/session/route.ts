@@ -173,6 +173,7 @@ export async function POST(request: NextRequest) {
     const session = await getStripe().checkout.sessions.create({
       mode: 'payment',
       line_items: lineItems,
+      customer_email: strapiUser.email,
       locale: locale === 'fr' ? 'fr' : 'en',
       shipping_address_collection: {
         allowed_countries: ['FR', 'BE', 'CH', 'LU', 'MC'],
@@ -199,6 +200,7 @@ export async function POST(request: NextRequest) {
       cancel_url: `${siteUrl}/${locale}/panier?cancelled=1`,
       metadata: {
         locale,
+        customerId: String(strapiUser.id),
         cgvAcceptedAt,
         cgvVersion: DEFAULT_CGV_VERSION,
         cartItems: JSON.stringify(
