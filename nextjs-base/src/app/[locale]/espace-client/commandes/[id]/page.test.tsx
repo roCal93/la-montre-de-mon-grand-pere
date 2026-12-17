@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isValidElement, type ReactNode } from 'react'
 
 const { getCurrentStrapiUserMock, notFoundMock, redirectMock } = vi.hoisted(
   () => ({
@@ -30,6 +31,36 @@ vi.mock('@/lib/strapi', () => ({
 }))
 
 import CommandeDetailPage from './page'
+
+function findAnchor(
+  node: ReactNode,
+  expectedHref: string
+): { href?: string; target?: string; rel?: string } | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const anchor = findAnchor(child, expectedHref)
+      if (anchor) return anchor
+    }
+    return null
+  }
+
+  if (
+    !isValidElement<{
+      href?: string
+      target?: string
+      rel?: string
+      children?: ReactNode
+    }>(node)
+  ) {
+    return null
+  }
+
+  if (node.type === 'a' && node.props.href === expectedHref) {
+    return node.props
+  }
+
+  return findAnchor(node.props.children, expectedHref)
+}
 
 describe('CommandeDetailPage security', () => {
   beforeEach(() => {
@@ -116,6 +147,8 @@ describe('CommandeDetailPage security', () => {
                 shippingCost: 0,
                 total: 1200,
                 currency: 'EUR',
+                trackingNumber: 'ZX123456789FR',
+                trackingUrl: 'https://track.example.com/ZX123456789FR',
               },
             ],
           }),
@@ -152,6 +185,10 @@ describe('CommandeDetailPage security', () => {
     )
     expect(notFoundMock).not.toHaveBeenCalled()
     expect(redirectMock).not.toHaveBeenCalled()
-    expect(result).toBeTruthy()
+    expect(findAnchor(result, 'https://track.example.com/ZX123456789FR')).toMatchObject({
+      href: 'https://track.example.com/ZX123456789FR',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
   })
 })

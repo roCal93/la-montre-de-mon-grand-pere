@@ -609,6 +609,8 @@ export interface Order {
   stripeSessionId?: string
   stripePaymentIntentId?: string
   order_status: string
+  trackingNumber?: string
+  trackingUrl?: string
   customerEmail: string
   customerName: string
   cgvAcceptedAt?: string

@@ -32,6 +32,12 @@ export default {
       "default": "commande_confirmee",
       "required": true
     },
+    "trackingNumber": {
+      "type": "string"
+    },
+    "trackingUrl": {
+      "type": "string"
+    },
     "customerEmail": {
       "type": "email",
       "required": true
