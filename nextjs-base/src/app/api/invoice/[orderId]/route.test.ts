@@ -68,7 +68,9 @@ describe('GET /api/invoice/[orderId]', () => {
   })
 
   it('returns 403 when order does not belong to authenticated user', async () => {
-    authMock.mockResolvedValue({ user: { email: 'owner@example.com' } })
+    authMock.mockResolvedValue({
+      user: { id: '1', email: 'owner@example.com' },
+    })
     vi.spyOn(global, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ data: [] }), { status: 200 })
     )
@@ -80,14 +82,16 @@ describe('GET /api/invoice/[orderId]', () => {
     expect(res.status).toBe(403)
     expect(global.fetch).toHaveBeenCalledWith(
       expect.stringContaining(
-        'filters[customerEmail][$eqi]=owner%40example.com'
+        'filters[$or][1][customerEmail][$eqi]=owner%40example.com'
       ),
       expect.any(Object)
     )
   })
 
   it('returns a PDF response when order belongs to authenticated user', async () => {
-    authMock.mockResolvedValue({ user: { email: 'owner@example.com' } })
+    authMock.mockResolvedValue({
+      user: { id: '1', email: 'owner@example.com' },
+    })
     let renderedDocument: unknown
     renderToBufferMock.mockImplementation(async (pdfDocument: unknown) => {
       renderedDocument = (

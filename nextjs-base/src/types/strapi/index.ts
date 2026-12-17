@@ -762,6 +762,7 @@ export interface WatchFile {
   publicBeforeImage?: StrapiMedia[]
   publicAfterImage?: StrapiMedia[]
   customer?: StrapiUser & StrapiEntity
+  sharedCustomers?: (StrapiUser & StrapiEntity)[]
   order?: Order & StrapiEntity
   product: Product & StrapiEntity
 }

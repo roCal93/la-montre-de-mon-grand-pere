@@ -60,7 +60,7 @@ describe('CommandesPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining(
-        '/api/orders?filters[customerEmail][$eq]=client%40example.com'
+        '/api/orders?filters[$or][0][customer][id][$eq]=1&filters[$or][1][customerEmail][$eqi]=client%40example.com'
       ),
       expect.objectContaining({ cache: 'no-store' })
     )

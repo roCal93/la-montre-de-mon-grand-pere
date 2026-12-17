@@ -155,6 +155,7 @@ export async function GET(
 
   const session = isServiceRequest ? null : await auth()
   const sessionEmail = session?.user?.email?.trim().toLowerCase() || ''
+  const sessionUserId = session?.user?.id || ''
 
   if (!isServiceRequest && !sessionEmail) {
     return NextResponse.json({ error: 'Non authentifié' }, { status: 401 })
@@ -173,7 +174,7 @@ export async function GET(
 
   const query = isServiceRequest
     ? `${strapiUrl}/api/orders?filters[documentId][$eq]=${encodeURIComponent(orderId)}&populate=*`
-    : `${strapiUrl}/api/orders?filters[documentId][$eq]=${encodeURIComponent(orderId)}&filters[customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}&populate=*`
+    : `${strapiUrl}/api/orders?filters[documentId][$eq]=${encodeURIComponent(orderId)}&filters[$or][0][customer][id][$eq]=${encodeURIComponent(sessionUserId)}&filters[$or][1][customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}&populate=*`
 
   const res = await fetch(query, {
     headers: { Authorization: `Bearer ${token}` },

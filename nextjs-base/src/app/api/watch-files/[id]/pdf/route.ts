@@ -137,6 +137,7 @@ interface WatchFile {
   publicBeforeImage?: MediaFile[]
   publicAfterImage?: MediaFile[]
   customer?: { id: number } | null
+  sharedCustomers?: Array<{ id: number }>
   order?: { documentId: string; createdAt: string }
   product?: {
     name: string
@@ -3092,6 +3093,7 @@ export async function GET(
     'alternativeText'
   )
   queryParams.set('populate[customer]', 'true')
+  queryParams.set('populate[sharedCustomers][fields][0]', 'id')
   queryParams.set('populate[etatGeneral][populate][0]', 'etatGeneralGlobal')
   queryParams.set(
     'populate[etatGeneral][populate][1]',
@@ -3144,8 +3146,11 @@ export async function GET(
     return NextResponse.json({ error: 'Dossier introuvable' }, { status: 404 })
   }
   const isOwner = watchFile.customer?.id === strapiUser.id
+  const hasSharedAccess = watchFile.sharedCustomers?.some(
+    (customer) => customer.id === strapiUser.id
+  )
 
-  if (!isOwner && !isAdminUser(strapiUser)) {
+  if (!isOwner && !hasSharedAccess && !isAdminUser(strapiUser)) {
     return NextResponse.json({ error: 'Acces refuse' }, { status: 403 })
   }
 

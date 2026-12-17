@@ -160,7 +160,8 @@ describe('WatchFileDetailPage', () => {
           reference: 'MGP0001',
           createdAt: '2026-04-23T10:00:00.000Z',
           updatedAt: '2026-04-23T10:00:00.000Z',
-          customer: { id: 1 },
+          customer: { id: 2 },
+          sharedCustomers: [{ id: 1 }],
           product: { name: 'Omega', slug: 'omega', images: [] },
           publicBeforeImage: [],
           publicAfterImage: [],
@@ -175,7 +176,7 @@ describe('WatchFileDetailPage', () => {
 
     expect(strapiAuthGetMock).toHaveBeenNthCalledWith(
       1,
-      '/watch-files/watch_1?populate%5BpublicBadges%5D=true&populate%5Bproduct%5D%5Bpopulate%5D%5Bimages%5D%5Bfields%5D%5B0%5D=url&populate%5Bproduct%5D%5Bpopulate%5D%5Bimages%5D%5Bfields%5D%5B1%5D=alternativeText&populate%5BetatGeneral%5D%5Bpopulate%5D%5B0%5D=etatGeneralGlobal&populate%5BetatGeneral%5D%5Bpopulate%5D%5B1%5D=fonctionnementAvantIntervention&populate%5BetatGeneral%5D%5Bpopulate%5D%5B2%5D=etatVisuelComposants&populate%5BoperationsReparation%5D%5Bpopulate%5D%5B0%5D=operationsEffectuees&populate%5BoperationsReparation%5D%5Bpopulate%5D%5B1%5D=piecesRemplacees&populate%5BcontroleQualiteMesures%5D%5Bpopulate%5D%5B0%5D=reglageEtPrecision&populate%5BcontroleQualiteMesures%5D%5Bpopulate%5D%5B1%5D=testEtancheite&populate%5BvalidationAtelier%5D%5Bpopulate%5D%5B0%5D=signature&populate%5Border%5D=true&populate%5Bcustomer%5D=true',
+      '/watch-files/watch_1?populate%5BpublicBadges%5D=true&populate%5Bproduct%5D%5Bpopulate%5D%5Bimages%5D%5Bfields%5D%5B0%5D=url&populate%5Bproduct%5D%5Bpopulate%5D%5Bimages%5D%5Bfields%5D%5B1%5D=alternativeText&populate%5BetatGeneral%5D%5Bpopulate%5D%5B0%5D=etatGeneralGlobal&populate%5BetatGeneral%5D%5Bpopulate%5D%5B1%5D=fonctionnementAvantIntervention&populate%5BetatGeneral%5D%5Bpopulate%5D%5B2%5D=etatVisuelComposants&populate%5BoperationsReparation%5D%5Bpopulate%5D%5B0%5D=operationsEffectuees&populate%5BoperationsReparation%5D%5Bpopulate%5D%5B1%5D=piecesRemplacees&populate%5BcontroleQualiteMesures%5D%5Bpopulate%5D%5B0%5D=reglageEtPrecision&populate%5BcontroleQualiteMesures%5D%5Bpopulate%5D%5B1%5D=testEtancheite&populate%5BvalidationAtelier%5D%5Bpopulate%5D%5B0%5D=signature&populate%5Border%5D=true&populate%5Bcustomer%5D=true&populate%5BsharedCustomers%5D%5Bfields%5D%5B0%5D=id',
       0
     )
     expect(strapiAuthGetMock).toHaveBeenNthCalledWith(

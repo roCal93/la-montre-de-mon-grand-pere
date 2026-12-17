@@ -117,7 +117,7 @@ export default async function TableauDeBordPage({
 
   const [ordersRes, watchFilesRes, serviceRequestsRes] = await Promise.all([
     fetch(
-      `${strapiUrl}/api/orders?filters[customerEmail][$eq]=${encodeURIComponent(strapiUser.email)}&sort=createdAt:desc&pagination[limit]=3&populate=*`,
+      `${strapiUrl}/api/orders?filters[$or][0][customer][id][$eq]=${strapiUser.id}&filters[$or][1][customerEmail][$eqi]=${encodeURIComponent(strapiUser.email)}&sort=createdAt:desc&pagination[limit]=3&populate=*`,
       { headers, cache: 'no-store' }
     ).then((r) =>
       r.ok ? (r.json() as Promise<StrapiList<Order>>) : { data: [] }

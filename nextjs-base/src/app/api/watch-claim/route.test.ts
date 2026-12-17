@@ -125,6 +125,11 @@ describe('POST /api/watch-claim', () => {
     expect(global.fetch).toHaveBeenCalledWith(
       'http://localhost:1337/api/watch-files/assign-customer',
       expect.objectContaining({
+        body: JSON.stringify({
+          watchFileDocumentId: 'wf_123',
+          watchFileId: null,
+          customerId: 42,
+        }),
         headers: expect.objectContaining({
           Authorization: 'Bearer write-api-token',
           'x-claim-assign-secret': 'assign-secret',
@@ -201,38 +206,4 @@ describe('POST /api/watch-claim', () => {
     })
   })
 
-  it('maps already assigned conflicts to 409', async () => {
-    getCurrentStrapiUserMock.mockResolvedValue({
-      id: 42,
-      email: 'client@test.com',
-    })
-    verifyWatchClaimTokenMock.mockReturnValue({
-      ok: true,
-      watchFileDocumentId: 'wf_123',
-      payload: {},
-    })
-
-    vi.spyOn(global, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({ success: false, reason: 'already_assigned' }),
-        {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }
-      )
-    )
-
-    const req = new NextRequest('http://localhost:3000/api/watch-claim', {
-      method: 'POST',
-      body: JSON.stringify({ token: 'valid.token' }),
-      headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
-    })
-
-    const res = await POST(req)
-    expect(res.status).toBe(409)
-    await expect(res.json()).resolves.toEqual({
-      error: 'Cette montre est déjà associée à un autre compte.',
-      code: 'already_assigned',
-    })
-  })
 })

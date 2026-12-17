@@ -152,7 +152,8 @@ describe('GET /api/watch-files/[id]/pdf', () => {
       data: {
         documentId: 'watch_12345678',
         reference: 'MGP0001',
-        customer: { id: 1 },
+        customer: { id: 2 },
+        sharedCustomers: [{ id: 1 }],
         etatGeneral: {
           etatGeneralGlobal: {
             boitier: { pourcentage: 85, commentaire: 'Tres bon' },

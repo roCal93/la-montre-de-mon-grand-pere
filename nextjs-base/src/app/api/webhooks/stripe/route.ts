@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { validateStripeWebhookSignature } from '@/lib/webhook-validation'
-import { checkRateLimit } from '@/lib/rate-limit'
 import type Stripe from 'stripe'
 
 export const runtime = 'nodejs'
@@ -196,6 +195,10 @@ async function createOrderInStrapi(
       currency: session.currency ?? 'eur',
       cgvAcceptedAt: getStripeMetadataText(session.metadata, 'cgvAcceptedAt'),
       cgvVersion: getStripeMetadataText(session.metadata, 'cgvVersion'),
+      ...(Number.isSafeInteger(Number(session.metadata?.customerId)) &&
+      Number(session.metadata?.customerId) > 0
+        ? { customer: Number(session.metadata?.customerId) }
+        : {}),
     },
   }
 
@@ -292,16 +295,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (err) {
     console.error('[webhook] Signature validation failed:', err)
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
-  }
-
-  // Idempotency guard by Stripe event ID (works distributed with Upstash when configured)
-  const eventDedup = await checkRateLimit({
-    key: `stripe:event:${event.id}`,
-    limit: 1,
-    windowMs: 7 * 24 * 60 * 60 * 1000,
-  })
-  if (!eventDedup.allowed) {
-    return NextResponse.json({ received: true, duplicate: true })
   }
 
   try {

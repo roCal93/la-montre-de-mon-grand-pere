@@ -155,6 +155,11 @@ export default {
       "relation": "manyToOne",
       "target": "plugin::users-permissions.user"
     },
+    "sharedCustomers": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "plugin::users-permissions.user"
+    },
     "order": {
       "type": "relation",
       "relation": "manyToOne",

@@ -124,6 +124,7 @@ interface WatchFile {
     images?: MediaFile[] | null
   }
   customer?: { id: number }
+  sharedCustomers?: Array<{ id: number }>
 }
 
 interface StrapiSingle<T> {
@@ -445,6 +446,7 @@ async function renderWatchFileDetailPage({
   if (!isPublicView) {
     query.set('populate[order]', 'true')
     query.set('populate[customer]', 'true')
+    query.set('populate[sharedCustomers][fields][0]', 'id')
   }
 
   // dossierBlocks are fetched in a separate query so that a populate error
@@ -474,13 +476,22 @@ async function renderWatchFileDetailPage({
   }
 
   const isOwner = watchFile.customer?.id === strapiUser?.id
+  const hasSharedAccess = watchFile.sharedCustomers?.some(
+    (customer) => customer.id === strapiUser?.id
+  )
 
-  if (!isPublicView && strapiUser && !isAdminUser(strapiUser) && !isOwner) {
+  if (
+    !isPublicView &&
+    strapiUser &&
+    !isAdminUser(strapiUser) &&
+    !isOwner &&
+    !hasSharedAccess
+  ) {
     notFound()
   }
 
   const canDownloadPdf = Boolean(
-    (!isPublicView && strapiUser && isOwner) ||
+    (!isPublicView && strapiUser && (isOwner || hasSharedAccess)) ||
     (strapiUser && isAdminUser(strapiUser))
   )
 
