@@ -123,6 +123,62 @@ export function appendWatchFileDossierBlocksPopulate(params: URLSearchParams) {
   )
 }
 
+export interface WatchFileVideoSource {
+  src: string
+  type?: string
+}
+
+const CLOUDINARY_VIDEO_UPLOAD_PATTERN =
+  /^(https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(.*)$/i
+
+function inferVideoMimeType(url: string, mime?: string | null) {
+  const normalizedMime = typeof mime === 'string' ? mime.trim() : ''
+
+  // QuickTime (.mov) is rejected upfront by Chromium/Firefox when declared,
+  // even when the container holds H.264 they can decode. Let the browser sniff.
+  if (normalizedMime && normalizedMime !== 'video/quicktime') {
+    return normalizedMime
+  }
+
+  const pathname = url.split('?')[0]?.toLowerCase() ?? ''
+
+  if (pathname.endsWith('.mp4') || pathname.endsWith('.m4v')) {
+    return 'video/mp4'
+  }
+  if (pathname.endsWith('.webm')) return 'video/webm'
+  if (pathname.endsWith('.ogv') || pathname.endsWith('.ogg')) {
+    return 'video/ogg'
+  }
+
+  return undefined
+}
+
+/**
+ * Resolves the `<source>` to use for a dossier video.
+ *
+ * Cloudinary-hosted videos get `q_auto/f_auto` so that formats browsers cannot
+ * decode natively (e.g. iPhone HEVC .mov) are transcoded on the fly. For other
+ * hosts the original URL is returned with a best-effort MIME type.
+ */
+export function resolveWatchFileVideoSource(
+  url?: string | null,
+  mime?: string | null
+): WatchFileVideoSource | null {
+  if (!url) return null
+
+  const cloudinaryMatch = url.match(CLOUDINARY_VIDEO_UPLOAD_PATTERN)
+  if (cloudinaryMatch) {
+    const [, base, rest] = cloudinaryMatch
+    const hasAutoFormat = /(^|\/|,)f_auto(\/|,|$)/.test(rest)
+
+    return {
+      src: hasAutoFormat ? url : `${base}q_auto/f_auto/${rest}`,
+    }
+  }
+
+  return { src: url, type: inferVideoMimeType(url, mime) }
+}
+
 function extractNodeText(node: Record<string, unknown> | undefined): string {
   if (!node) return ''
 

@@ -11,6 +11,7 @@ import {
   filterRenderableWatchFileDossierBlocks,
   getWatchFileDossierBlockAnchor,
   getWatchFileDossierBlockKey,
+  resolveWatchFileVideoSource,
   type WatchFileBeforeAfterDossierBlock,
   type WatchFileDossierBlock,
   type WatchFileHistoricalContextDossierBlock,
@@ -578,25 +579,6 @@ function MediaText({ blocks }: { blocks?: StrapiBlock[] | null }) {
   return null
 }
 
-function inferVideoMimeType(url?: string, mime?: string | null) {
-  if (typeof mime === 'string' && mime.trim().length > 0) {
-    return mime
-  }
-
-  if (!url) return undefined
-
-  const pathname = url.split('?')[0]?.toLowerCase() ?? ''
-
-  if (pathname.endsWith('.mov')) return 'video/quicktime'
-  if (pathname.endsWith('.mp4')) return 'video/mp4'
-  if (pathname.endsWith('.webm')) return 'video/webm'
-  if (pathname.endsWith('.ogv') || pathname.endsWith('.ogg')) {
-    return 'video/ogg'
-  }
-
-  return undefined
-}
-
 function VideoBlock({
   block,
   anchorId,
@@ -605,33 +587,53 @@ function VideoBlock({
   anchorId: string
 }) {
   const videoUrl = cleanImageUrl(block.video?.url)
-  const videoMimeType = inferVideoMimeType(videoUrl, block.video?.mime)
+  const source = resolveWatchFileVideoSource(videoUrl, block.video?.mime)
+  const [hasPlaybackError, setHasPlaybackError] = useState(false)
 
-  if (!videoUrl) return null
+  if (!videoUrl || !source) return null
 
   return (
     <SectionFrame id={anchorId} title={block.title}>
       <div className="space-y-5">
         <MediaText blocks={block.content} />
         <div className="overflow-hidden rounded-[1.5rem] border border-neutral-300 bg-neutral-950 shadow-sm shadow-black/10 dark:border-neutral-600">
-          <video
-            controls
-            preload="metadata"
-            playsInline
-            className="block aspect-video w-full bg-black"
-          >
-            <source src={videoUrl} type={videoMimeType} />
-            Votre navigateur ne peut pas lire cette vidéo. Vous pouvez la{' '}
-            <a
-              href={videoUrl}
-              className="underline"
-              target="_blank"
-              rel="noreferrer"
+          {hasPlaybackError ? (
+            <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-neutral-200">
+              <p>
+                Votre navigateur ne peut pas lire cette vidéo (format non pris
+                en charge).
+              </p>
+              <a
+                href={videoUrl}
+                className="rounded-full border border-neutral-400 px-4 py-2 text-xs font-medium uppercase tracking-wide text-white underline-offset-4 hover:underline"
+                target="_blank"
+                rel="noreferrer"
+                download
+              >
+                Télécharger la vidéo
+              </a>
+            </div>
+          ) : (
+            <video
+              controls
+              preload="metadata"
+              playsInline
+              className="block aspect-video w-full bg-black"
+              onError={() => setHasPlaybackError(true)}
             >
-              telecharger ici
-            </a>
-            .
-          </video>
+              <source src={source.src} type={source.type} />
+              Votre navigateur ne peut pas lire cette vidéo. Vous pouvez la{' '}
+              <a
+                href={videoUrl}
+                className="underline"
+                target="_blank"
+                rel="noreferrer"
+              >
+                télécharger ici
+              </a>
+              .
+            </video>
+          )}
         </div>
       </div>
     </SectionFrame>
