@@ -1,129 +1,261 @@
 /**
- * service-request controller
- * Ownership enforced: clients ne voient que leurs propres demandes
+ * Service requests: legacy watch files and private Atelier watches.
+ * Content API input, relationships and response fields are explicitly scoped.
  */
 
+import { createHash, randomUUID } from 'node:crypto'
 import { factories } from '@strapi/strapi'
+import { isRecord, parseSubmission, REQUEST_STATUSES, watchLabel } from '../utils/submission'
 
 type UID = 'api::service-request.service-request'
 const MODEL_UID: UID = 'api::service-request.service-request'
+const WATCH_UID = 'api::customer-watch.customer-watch'
+const LEGACY_WATCH_UID = 'api::watch-file.watch-file'
 
-function mergePopulate(
-  queryPopulate: unknown,
-  requiredPopulate: Record<string, true>
-) {
-  if (!queryPopulate) return requiredPopulate
-  if (queryPopulate === '*') return queryPopulate
-
-  if (Array.isArray(queryPopulate)) {
-    return Array.from(
-      new Set([...queryPopulate, ...Object.keys(requiredPopulate)])
-    )
-  }
-
-  if (typeof queryPopulate === 'string') {
-    return Array.from(
-      new Set([queryPopulate, ...Object.keys(requiredPopulate)])
-    )
-  }
-
-  if (typeof queryPopulate === 'object') {
-    return {
-      ...(queryPopulate as Record<string, unknown>),
-      ...requiredPopulate,
-    }
-  }
-
-  return requiredPopulate
+type User = { id: number; email?: string }
+const WATCH_FIELDS = ['reference', 'source', 'marque', 'modele', 'referencePiece', 'mouvement', 'calibre']
+const REQUEST_FIELDS = ['type', 'watch_description', 'description', 'status', 'admin_response', 'createdAt', 'updatedAt']
+const LEGACY_POPULATE = {
+  customer: { fields: ['id'] },
+  sharedCustomers: { fields: ['id'] },
+  product: { fields: ['name'] },
+}
+const SAFE_POPULATE = {
+  customer: { fields: ['id', 'email', 'username'] },
+  watch_file: { fields: ['reference'], populate: LEGACY_POPULATE },
+  customer_watch: { fields: WATCH_FIELDS, populate: { customer: { fields: ['id'] } } },
+  photos: { fields: ['name', 'url', 'alternativeText', 'width', 'height'] },
 }
 
-function mergeFilters(
-  baseFilters: unknown,
-  ownershipFilter: Record<string, unknown> | null
-) {
-  if (!ownershipFilter) return baseFilters
-  if (!baseFilters) return ownershipFilter
+function isAdmin(user?: User | null) {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase()
+  return Boolean(email && user?.email?.toLowerCase() === email)
+}
+
+function canManage(ctx: any) {
+  const user = ctx.state.user as User | null
+  if (user) return isAdmin(user)
+  // The core router still verifies the token's specific API permission.
+  return ctx.state.auth?.strategy?.name === 'api-token' && Boolean(ctx.state.auth?.credentials)
+}
+
+function canAccessLegacy(watch: any, customerId: number) {
+  return Boolean(watch && (
+    watch.customer?.id === customerId ||
+    watch.sharedCustomers?.some((person: { id: number }) => person.id === customerId)
+  ))
+}
+
+function pick(entry: any, fields: string[]) {
+  if (!entry) return null
+  return Object.fromEntries(fields.filter((key) => entry[key] !== undefined).map((key) => [key, entry[key]]))
+}
+
+function toResponse(entry: any, admin = false) {
+  const customer = entry.customer
+  const watch = entry.customer_watch
+  const legacy = entry.watch_file
 
   return {
-    $and: [baseFilters, ownershipFilter],
+    ...pick(entry, ['id', 'documentId', ...REQUEST_FIELDS]),
+    customer: pick(customer, ['id', 'documentId', 'email', 'username']),
+    watch_file: legacy && (admin || canAccessLegacy(legacy, customer?.id))
+      ? { ...pick(legacy, ['id', 'documentId', 'reference']), product: pick(legacy.product, ['id', 'documentId', 'name']) }
+      : null,
+    customer_watch: watch && customer?.id && watch.customer?.id === customer.id
+      ? pick(watch, ['id', 'documentId', ...WATCH_FIELDS])
+      : null,
+    photos: Array.isArray(entry.photos)
+      ? entry.photos.map((photo: unknown) => pick(photo, ['id', 'documentId', 'name', 'url', 'alternativeText', 'width', 'height']))
+      : [],
   }
 }
 
-export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
-  async find(ctx) {
-    const user = ctx.state.user as { id: number; email?: string } | null
-    if (!user) return ctx.unauthorized('Authentification requise')
+function mergeFilters(baseFilters: unknown, ownershipFilter: Record<string, unknown> | null) {
+  if (!ownershipFilter) return baseFilters
+  if (!baseFilters) return ownershipFilter
+  return { $and: [baseFilters, ownershipFilter] }
+}
 
-    const adminEmail = process.env.ADMIN_EMAIL
-    const isAdmin =
-      adminEmail && user.email?.toLowerCase() === adminEmail.toLowerCase()
-    const adminAll = ctx.query.adminAll === 'true'
+export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
+  // Generated Strapi types are refreshed separately after schema changes.
+  const requests = () => strapi.documents(MODEL_UID) as any
+  const watches = () => strapi.documents(WATCH_UID as any) as any
+  const legacyWatches = () => strapi.documents(LEGACY_WATCH_UID) as any
 
-    await this.validateQuery(ctx)
-    const sanitizedQuery = await this.sanitizeQuery(ctx)
-    const ownershipFilter =
-      isAdmin && adminAll ? null : { customer: { id: { $eq: user.id } } }
+  return {
+    async find(ctx) {
+      const user = ctx.state.user as User | null
+      if (!user) return ctx.unauthorized('Authentification requise')
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const entries = await (strapi.documents(MODEL_UID) as any).findMany({
-      ...sanitizedQuery,
-      filters: mergeFilters(sanitizedQuery.filters, ownershipFilter),
-      populate: mergePopulate(sanitizedQuery.populate, {
-        photos: true,
-        customer: true,
-        watch_file: true,
-      }),
-    })
+      const admin = isAdmin(user)
+      const ownershipFilter = admin && ctx.query.adminAll === 'true'
+        ? null
+        : { customer: { id: { $eq: user.id } } }
 
-    return { data: entries, meta: {} }
-  },
+      await this.validateQuery(ctx)
+      const sanitizedQuery = await this.sanitizeQuery(ctx)
+      const entries = await requests().findMany({
+        ...sanitizedQuery,
+        filters: mergeFilters(sanitizedQuery.filters, ownershipFilter),
+        fields: REQUEST_FIELDS,
+        populate: SAFE_POPULATE,
+      })
 
-  async findOne(ctx) {
-    const user = ctx.state.user as { id: number; email?: string } | null
-    if (!user) return ctx.unauthorized('Authentification requise')
+      return { data: entries.map((entry: any) => toResponse(entry, admin)), meta: {} }
+    },
 
-    const adminEmail = process.env.ADMIN_EMAIL
-    const isAdmin =
-      adminEmail && user.email?.toLowerCase() === adminEmail.toLowerCase()
+    async findOne(ctx) {
+      const user = ctx.state.user as User | null
+      if (!user) return ctx.unauthorized('Authentification requise')
 
-    const { id } = ctx.params as { id: string }
+      await this.validateQuery(ctx)
+      const { id } = ctx.params as { id: string }
+      const entry = await requests().findOne({
+        documentId: id,
+        fields: REQUEST_FIELDS,
+        populate: SAFE_POPULATE,
+      })
+      if (!entry) return ctx.notFound('Demande introuvable')
 
-    await this.validateQuery(ctx)
-    const sanitizedQuery = await this.sanitizeQuery(ctx)
+      const admin = isAdmin(user)
+      if (entry.customer?.id !== user.id && !admin) return ctx.notFound('Demande introuvable')
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const entry = await (strapi.documents(MODEL_UID) as any).findOne({
-      documentId: id,
-      populate: mergePopulate(sanitizedQuery.populate, {
-        photos: true,
-        customer: true,
-        watch_file: true,
-      }),
-    })
+      return { data: toResponse(entry, admin) }
+    },
 
-    if (!entry) return ctx.notFound('Demande introuvable')
+    async create(ctx) {
+      const user = ctx.state.user as User | null
+      if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) {
+        return ctx.unauthorized('Authentification requise')
+      }
 
-    const customerId = (entry.customer as { id: number } | null)?.id
-    if (customerId !== user.id && !isAdmin) return ctx.forbidden('Accès refusé')
+      const parsed = parseSubmission((ctx.request.body as { data?: unknown })?.data)
+      if ('error' in parsed) return ctx.badRequest(parsed.error)
+      const input = parsed.data
 
-    return { data: entry }
-  },
+      const base = {
+        type: input.type,
+        description: input.description,
+        status: 'pending',
+        customer: user.id,
+      }
 
-  async create(ctx) {
-    const user = ctx.state.user as { id: number } | null
-    if (!user) return ctx.unauthorized('Authentification requise')
+      if (input.kind === 'legacy') {
+        const watch = await legacyWatches().findOne({
+          documentId: input.watchFileDocumentId,
+          fields: ['reference'],
+          populate: LEGACY_POPULATE,
+        })
+        if (!canAccessLegacy(watch, user.id)) return ctx.notFound('Dossier montre introuvable')
 
-    const body = ctx.request.body as { data?: Record<string, unknown> }
-    const data = body?.data ?? {}
+        const label = [watch.product?.name?.trim(), watch.reference?.trim()].filter(Boolean).join(' - ')
+        const entry = await requests().create({
+          data: {
+            ...base,
+            watch_description: label.slice(0, 250) || null,
+            watch_file: { connect: [{ documentId: input.watchFileDocumentId }] },
+          },
+          populate: SAFE_POPULATE,
+        })
+        ctx.status = 201
+        return { data: toResponse(entry) }
+      }
 
-    // Force the customer to be the authenticated user
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const entry = await (strapi.documents(MODEL_UID) as any).create({
-      data: { ...data, customer: user.id },
-      populate: ['photos'],
-    })
+      // Do not enable the new flow until staging test accounts/storage are ready.
+      if (process.env.ATELIER_REQUESTS_ENABLED !== 'true') {
+        return ctx.forbidden('Les nouvelles demandes Atelier ne sont pas encore activées')
+      }
 
-    ctx.status = 201
-    return { data: entry }
-  },
-}))
+      const submissionKey = `${user.id}:${input.submissionId}`
+      const submissionHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+      const findSubmission = () => requests().findFirst({
+        filters: {
+          submission_key: { $eq: submissionKey },
+          customer: { id: { $eq: user.id } },
+        },
+        populate: SAFE_POPULATE,
+      })
+      const replay = (entry: any) => {
+        if (entry.submission_hash !== submissionHash) {
+          ctx.status = 409
+          return { error: { message: 'Identifiant de soumission déjà utilisé' } }
+        }
+        ctx.status = 200
+        return { data: toResponse(entry), replayed: true }
+      }
+
+      const prior = await findSubmission()
+      if (prior) return replay(prior)
+
+      try {
+        const result = await strapi.db.transaction(async () => {
+          const existing = await findSubmission()
+          if (existing) return { entry: existing, replayed: true }
+
+          let watch: any
+          if (input.kind === 'new') {
+            watch = await watches().create({
+              data: {
+                ...input.watch,
+                reference: `MGP-M-${randomUUID()}`,
+                source: 'service_request',
+                customer: user.id,
+              },
+            })
+          } else {
+            watch = await watches().findOne({
+              documentId: input.customerWatchDocumentId,
+              fields: WATCH_FIELDS,
+              populate: { customer: { fields: ['id'] } },
+            })
+            if (!watch || watch.customer?.id !== user.id) return { denied: true }
+          }
+
+          const entry = await requests().create({
+            data: {
+              ...base,
+              watch_description: watchLabel(watch).slice(0, 250),
+              customer_watch: { connect: [{ documentId: watch.documentId }] },
+              submission_key: submissionKey,
+              submission_hash: submissionHash,
+            },
+            populate: SAFE_POPULATE,
+          })
+          return { entry, replayed: false }
+        })
+        if ('denied' in result) return ctx.notFound('Fiche montre introuvable')
+        if (result.replayed) return replay(result.entry)
+        ctx.status = 201
+        return { data: toResponse(result.entry), replayed: false }
+      } catch (error) {
+        // A concurrent request can win the unique submission key. The failed
+        // transaction rolls back its watch; only the committed request is returned.
+        const existing = await findSubmission()
+        if (existing) return replay(existing)
+        throw error
+      }
+    },
+
+    async update(ctx) {
+      if (!canManage(ctx)) return ctx.forbidden('Accès réservé à l’atelier')
+      const data = (ctx.request.body as { data?: unknown })?.data
+      if (!isRecord(data) || Object.keys(data).some((key) => !['status', 'admin_response'].includes(key))) {
+        return ctx.badRequest('Modification non autorisée')
+      }
+      if (typeof data.status !== 'string' || !REQUEST_STATUSES.includes(data.status as (typeof REQUEST_STATUSES)[number])) {
+        return ctx.badRequest('Statut invalide')
+      }
+      if (data.admin_response !== undefined && data.admin_response !== null &&
+        (typeof data.admin_response !== 'string' || data.admin_response.length > 4000)) {
+        return ctx.badRequest('Réponse atelier invalide')
+      }
+      return super.update(ctx)
+    },
+
+    async delete(ctx) {
+      if (!canManage(ctx)) return ctx.forbidden('Accès réservé à l’atelier')
+      return super.delete(ctx)
+    },
+  }
+})

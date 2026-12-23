@@ -155,8 +155,10 @@ export async function PATCH(
       data?: {
         documentId: string
         type?: string
+        watch_description?: string
         customer?: { email?: string }
         watch_file?: { reference?: string }
+        customer_watch?: { reference?: string }
       }
     }>(getRes)
   )?.data
@@ -239,7 +241,9 @@ export async function PATCH(
     const safeType = escapeHtml(
       TYPE_LABELS[existing.type ?? ''] ?? existing.type ?? ''
     )
-    const safeReference = escapeHtml(existing.watch_file?.reference ?? 'N/A')
+    const safeReference = escapeHtml(
+      existing.customer_watch?.reference ?? existing.watch_file?.reference ?? existing.watch_description ?? 'N/A'
+    )
     const safeResponse = escapeHtml(
       normalizedResponse || 'Aucun message complémentaire.'
     ).replace(/\n/g, '<br>')

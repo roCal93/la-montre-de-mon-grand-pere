@@ -49,6 +49,23 @@
       "type": "relation",
       "relation": "manyToOne",
       "target": "api::watch-file.watch-file"
+    },
+    "customer_watch": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::customer-watch.customer-watch",
+      "private": true
+    },
+    "submission_key": {
+      "type": "string",
+      "unique": true,
+      "private": true,
+      "maxLength": 80
+    },
+    "submission_hash": {
+      "type": "string",
+      "private": true,
+      "maxLength": 64
     }
   }
 }

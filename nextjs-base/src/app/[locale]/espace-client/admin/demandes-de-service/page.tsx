@@ -8,6 +8,7 @@ interface ServiceRequestAdmin {
   documentId: string
   type: string
   description: string
+  watch_description?: string
   status: string
   createdAt: string
   admin_response?: string
@@ -158,6 +159,7 @@ export default async function AdminDemandesDeServicePage({
             const watchLabel =
               request.watch_file?.product?.name ??
               request.watch_file?.reference ??
+              request.watch_description ??
               'Montre non renseignée'
 
             return (
