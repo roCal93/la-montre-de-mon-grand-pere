@@ -17,6 +17,7 @@
   "include": [
     "config/**/*",
     "src/**/*",
+    "src/**/*.json",
     "database/**/*",
     "types/**/*"
   ],
