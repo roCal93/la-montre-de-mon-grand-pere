@@ -48,6 +48,9 @@ export const getSharedOpeningDays = (sections: unknown[]): OpeningDay[] => {
   return []
 }
 
+// Preview must show fresh staging content, even after an earlier failed request.
+const isPreviewDeployment = process.env.VERCEL_ENV === 'preview'
+
 const fetchHomePageData = async (locale: string, isDraft: boolean) => {
   const apiToken = isDraft
     ? process.env.STRAPI_PREVIEW_TOKEN || process.env.STRAPI_API_TOKEN
@@ -72,6 +75,7 @@ const fetchHomePageData = async (locale: string, isDraft: boolean) => {
     populate: PAGE_POPULATE,
     locale,
     publicationState: isDraft ? 'preview' : 'live',
+    next: isPreviewDeployment ? { revalidate: 0 } : undefined,
   })
 
   // Fallback to 'fr' if not found
@@ -90,6 +94,7 @@ const fetchHomePageData = async (locale: string, isDraft: boolean) => {
       populate: PAGE_POPULATE,
       locale: 'fr',
       publicationState: isDraft ? 'preview' : 'live',
+      next: isPreviewDeployment ? { revalidate: 0 } : undefined,
     })
   }
 
@@ -152,11 +157,16 @@ export function buildHomeImagePreloadLinks(
     }))
 }
 
-const getHomePageData = unstable_cache(
+const getCachedHomePageData = unstable_cache(
   async (locale: string) => fetchHomePageData(locale, false),
   ['home-page', PAGE_POPULATE],
   { revalidate: 3600, tags: ['strapi-pages'] }
 )
+
+const getHomePageData = (locale: string) =>
+  isPreviewDeployment
+    ? fetchHomePageData(locale, false)
+    : getCachedHomePageData(locale)
 
 export async function generateMetadata({
   params,
