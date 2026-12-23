@@ -1,0 +1,66 @@
+{
+  "kind": "collectionType",
+  "collectionName": "customer_watches",
+  "info": {
+    "singularName": "customer-watch",
+    "pluralName": "customer-watches",
+    "displayName": "Fiche montre client",
+    "description": "Identité privée d'une montre liée à un achat ou à une demande de prestation."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 64
+    },
+    "customer": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "purchase",
+        "service_request"
+      ],
+      "required": true
+    },
+    "marque": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "modele": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "referencePiece": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "mouvement": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "calibre": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "watchFile": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::watch-file.watch-file"
+    },
+    "order": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::order.order"
+    }
+  }
+}
