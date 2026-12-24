@@ -27,8 +27,8 @@ importers:
   .:
     dependencies:
       '@hookform/resolvers':
-        specifier: ^7.0.16
-        version: 7.0.16(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
+        specifier: ^7.0.24
+        version: 7.0.24(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
       '@react-pdf/renderer':
         specifier: ^4.9.0
         version: 4.9.2(react@19.3.1)
@@ -490,8 +490,8 @@ packages:
   '@formatjs/intl-localematcher@0.10.4':
     resolution: {integrity: sha512-G8uaHxciSKWiKRuBsB/kXd1401ZFXn9OB6N6wXH831b5ffJAnTUOH0dNOvPbMojAntwzvIohGoB8Av+D/yiB+A==}
 
-  '@hookform/resolvers@7.0.16':
-    resolution: {integrity: sha512-rOrbtPuzfl1M8n90FDYN5fjdSJMHnOPYK8HOcH3Jd9M0Ao5RYUEWCcDS1DghFSJ0LJ7HDrz+3a/e9jALFkGIPQ==}
+  '@hookform/resolvers@7.0.24':
+    resolution: {integrity: sha512-GwnBel9/XgCl5+TkeVDhQjTdsuXpyRdSw7GTbcLyGIxoTo/9Fg2FMzAFXn34Qk1JHWC0v0QxuS7ZAtj61qEJPA==}
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
       '@vinejs/vine': ^2.0.0 || ^3.0.0 || ^4.0.0
@@ -3960,7 +3960,7 @@ snapshots:
     dependencies:
       '@formatjs/fast-memoize': 3.1.8
 
-  '@hookform/resolvers@7.0.16(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)':
+  '@hookform/resolvers@7.0.24(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@standard-schema/utils': 0.3.0
       react-hook-form: 7.94.0(@types/react@19.3.3)(react@19.3.1)
