@@ -8,7 +8,7 @@ export function getStripe(): Stripe {
   }
   if (!_stripe) {
     _stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-      apiVersion: '2026-11-18.endive',
+      apiVersion: '2026-12-16.endive',
       typescript: true,
     })
   }
