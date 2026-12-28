@@ -26,6 +26,14 @@ const WATCH_LABELS: Record<keyof typeof WATCH_FIELDS, string> = {
   mouvement: 'Type de mouvement',
   calibre: 'Calibre',
 }
+const MOVEMENT_OPTIONS = [
+  'Mécanique à remontage manuel',
+  'Mécanique automatique',
+  'Quartz',
+  'Électrique / électronique',
+  'Autre',
+] as const
+
 const inputClass = 'w-full min-w-0 border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-sm focus:border-black focus:outline-none dark:border-neutral-600 dark:bg-neutral-800 dark:text-white dark:focus:border-white'
 const labelClass = 'mb-1.5 block text-sm font-medium text-neutral-700 dark:text-neutral-300'
 
@@ -171,7 +179,16 @@ export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyU
                   {(Object.keys(WATCH_FIELDS) as Array<keyof typeof WATCH_FIELDS>).map(field => (
                     <div key={field}>
                       <label className={labelClass} htmlFor={`atelier-${field}`}>{WATCH_LABELS[field]} <span className="font-normal text-neutral-400">(facultatif)</span></label>
-                      <input id={`atelier-${field}`} name={field} maxLength={WATCH_FIELDS[field]} className={inputClass} />
+                      {field === 'mouvement' ? (
+                        <select id={`atelier-${field}`} name={field} className={inputClass} defaultValue="">
+                          <option value="">Je ne sais pas</option>
+                          {MOVEMENT_OPTIONS.map(movement => (
+                            <option key={movement} value={movement}>{movement}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input id={`atelier-${field}`} name={field} maxLength={WATCH_FIELDS[field]} className={inputClass} />
+                      )}
                     </div>
                   ))}
                 </div>
