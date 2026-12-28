@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { auth } from '@/auth'
-import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
-import { strapiAuthPost } from '@/lib/strapi-auth-client'
+import { getStrapiSessionJwt } from '@/lib/strapi-session-cookie'
+import { getStrapiUserFromJwt } from '@/lib/strapi-login'
 import { enforceAuthenticatedMutationOrigin } from '@/lib/public-api-security'
 import { isAtelierPreviewEnabled, isAtelierTestAccount } from '@/lib/atelier/preview'
 import { parseAtelierSubmission, toStrapiSubmission } from '@/lib/atelier/request'
@@ -14,20 +13,28 @@ export async function POST(req: NextRequest) {
   if (originError) return originError
 
   try {
-    const session = await auth()
-    const user = await getCurrentStrapiUser()
-    if (!session?.user || !user || session.user.id !== String(user.id)) return fail('Non authentifié.', 401)
+    // The customer pages authenticate with Strapi's httpOnly session cookie.
+    // Verify that exact JWT against /users/me and reuse it for the write.
+    const jwt = await getStrapiSessionJwt()
+    if (!jwt) return fail('Votre session a expiré. Reconnectez-vous.', 401)
+    const user = await getStrapiUserFromJwt(jwt)
+    if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) return fail('Votre session a expiré. Reconnectez-vous.', 401)
     if (!isAtelierTestAccount(user.email)) return fail('Parcours réservé aux comptes de test.', 403)
 
     const parsed = parseAtelierSubmission(await req.json().catch(() => null))
     if (!parsed) return fail('Vérifiez les informations de votre demande.', 400)
 
     // All writes use the caller's own JWT. No service token or customer override.
-    const result = await strapiAuthPost<{ data?: { documentId?: string }; replayed?: boolean }>(
-      '/service-requests', toStrapiSubmission(parsed),
-    )
+    const result = await fetch(`${process.env.NEXT_PUBLIC_STRAPI_URL}/api/service-requests`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: toStrapiSubmission(parsed) }),
+      redirect: 'error',
+      cache: 'no-store',
+    })
+    const body = await result.json().catch(() => null) as { data?: { documentId?: string } } | null
 
-    if (result.error || !result.data?.data?.documentId) {
+    if (!result.ok || !body?.data?.documentId) {
       const messages: Record<number, string> = {
         400: 'Vérifiez les informations de votre demande.',
         401: 'Votre session a expiré. Reconnectez-vous.',
