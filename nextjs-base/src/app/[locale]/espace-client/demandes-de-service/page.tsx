@@ -2,6 +2,7 @@ import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { redirect } from 'next/navigation'
 import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import Link from 'next/link'
+import { isAtelierPreviewEnabled, isAtelierTestAccount } from '@/lib/atelier/preview'
 
 interface ServiceRequest {
   documentId: string
@@ -59,8 +60,11 @@ export default async function DemandesDeServicePage({
 
   if (!strapiUser) redirect(`/${locale}/espace-client/connexion`)
 
-  const { data } = await strapiAuthGet<StrapiList<ServiceRequest>>(
-    '/service-requests?sort=createdAt:desc&populate[watch_file][fields][0]=reference&populate[watch_file][populate][product][fields][0]=name',
+  const atelierPreview = isAtelierPreviewEnabled(process.env) && isAtelierTestAccount(strapiUser.email)
+  const { data, error } = await strapiAuthGet<StrapiList<ServiceRequest>>(
+    atelierPreview
+      ? '/service-requests?sort=createdAt:desc'
+      : '/service-requests?sort=createdAt:desc&populate[watch_file][fields][0]=reference&populate[watch_file][populate][product][fields][0]=name',
     0
   )
 
@@ -88,7 +92,9 @@ export default async function DemandesDeServicePage({
         Réparation, nettoyage et suivi de vos montres.
       </p>
 
-      {requests.length === 0 ? (
+      {atelierPreview && error ? (
+        <p role="alert" className="border border-neutral-200 p-5 text-sm dark:border-neutral-700">Impossible de charger vos demandes. Réessayez ultérieurement.</p>
+      ) : requests.length === 0 ? (
         <div className="mt-4 border border-dashed border-neutral-200 bg-white py-16 px-6 text-center dark:border-neutral-700 dark:bg-neutral-900">
           <p className="text-neutral-500 text-sm dark:text-neutral-400">
             Aucune demande de service pour le moment.
