@@ -6,6 +6,8 @@ import Link from 'next/link'
 import { isAtelierProfessionalPreview } from '@/lib/atelier/preview'
 import { isDocumentId, privateWatchLabel, type PrivateWatch } from '@/lib/atelier/request'
 import { REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
+import type { ReviewState, ReviewEvent, InterventionSummary } from '@/lib/atelier/review'
+import { AtelierReviewForm } from './AtelierReviewForm'
 import { ServiceRequestAdminForm } from './ServiceRequestAdminForm'
 
 interface ServiceRequestAdmin {
@@ -17,6 +19,9 @@ interface ServiceRequestAdmin {
   createdAt: string
   admin_response?: string
   customer?: { id: number; email?: string; username?: string }
+  review?: ReviewState | null
+  history?: ReviewEvent[]
+  intervention?: InterventionSummary | null
   customer_watch?: PrivateWatch | null
   watch_file?: {
     documentId: string
@@ -152,9 +157,34 @@ export default async function AdminDemandeDeServiceDetailPage({
         {professional ? (
           <section className="border border-neutral-200 bg-white p-6 dark:border-neutral-700 dark:bg-neutral-900">
             <h2 className="text-lg font-semibold">Suivi atelier</h2>
-            <p className="mt-3 text-sm">Statut : {REQUEST_STATUS_LABELS[request.status] ?? request.status}</p>
-            {request.admin_response && <p className="mt-3 whitespace-pre-wrap break-words text-sm">{request.admin_response}</p>}
-            <p className="mt-4 text-sm text-neutral-500">Consultation uniquement. Les actions de pré-évaluation seront activées après validation des transitions métier.</p>
+            <p className="mt-3 text-sm">Statut : {REQUEST_STATUS_LABELS[request.review?.status ?? request.status] ?? request.status}</p>
+            {(request.review?.response || request.admin_response) && <p className="mt-3 whitespace-pre-wrap break-words text-sm">{request.review?.response || request.admin_response}</p>}
+            {request.intervention && (
+              <div className="mt-4 border border-neutral-200 p-4 dark:border-neutral-700">
+                <p className="text-sm font-medium">Prise en charge ouverte</p>
+                <p className="mt-1 break-all text-xs text-neutral-500">{request.intervention.reference}</p>
+                <p className="mt-2 text-sm">En attente des conditions et du forfait initial. Aucun envoi autorisé.</p>
+              </div>
+            )}
+            {request.review?.status === 'accepted' && !request.intervention && (
+              <p role="alert" className="mt-4 border border-red-200 p-3 text-sm text-red-700">Intervention associée non disponible. Vérifiez le dossier avant toute prise en charge.</p>
+            )}
+            {request.review ? <AtelierReviewForm key={request.review.version} id={id} review={request.review} />
+              : <p className="mt-4 text-sm text-neutral-500">Cette demande historique reste en consultation uniquement.</p>}
+            {request.history && request.history.length > 0 && (
+              <section className="mt-8 border-t border-neutral-200 pt-5 dark:border-neutral-700">
+                <h3 className="text-sm font-semibold">Historique des décisions</h3>
+                <ol className="mt-3 space-y-4">
+                  {request.history.map(event => (
+                    <li key={event.version} className="border-l border-neutral-300 pl-4 dark:border-neutral-600">
+                      <p className="text-sm font-medium">{REQUEST_STATUS_LABELS[event.to_status] ?? event.to_status}</p>
+                      <p className="text-xs text-neutral-500">{formatDate(event.createdAt)}</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm">{event.message}</p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
           </section>
         ) : <ServiceRequestAdminForm
           locale={locale}

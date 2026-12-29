@@ -83,17 +83,18 @@ export default async function AtelierWatchPage({ params }: { params: Promise<{ l
                     <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">{REQUEST_TYPE_LABELS[request.type] ?? request.type}</h3>
                     <p className="mt-1 text-xs text-neutral-500">{formatAtelierDate(request.createdAt)}</p>
                   </div>
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${REQUEST_STATUS_COLORS[request.status] ?? 'bg-neutral-100 text-neutral-700'}`}>
-                    {REQUEST_STATUS_LABELS[request.status] ?? request.status}
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${REQUEST_STATUS_COLORS[request.review_status ?? request.status] ?? 'bg-neutral-100 text-neutral-700'}`}>
+                    {REQUEST_STATUS_LABELS[request.review_status ?? request.status] ?? request.review_status ?? request.status}
                   </span>
                 </div>
                 <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">{request.description}</p>
-                {request.admin_response && (
+                {(request.review_response || request.admin_response) && (
                   <div className="mt-4 border-l-2 border-amber-400 bg-amber-50 p-3 dark:bg-amber-950">
                     <p className="text-xs font-medium text-amber-900 dark:text-amber-200">Réponse de l’atelier</p>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-sm text-amber-800 dark:text-amber-200">{request.admin_response}</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm text-amber-800 dark:text-amber-200">{request.review_response || request.admin_response}</p>
                   </div>
                 )}
+                {request.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les instructions de l’atelier avant tout envoi.</p>}
               </li>
             ))}
           </ol>

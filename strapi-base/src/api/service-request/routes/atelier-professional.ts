@@ -1,4 +1,4 @@
-/** Dedicated read-only permissions for the Atelier role. No generic CRUD. */
+/** Dedicated scoped permissions for the Atelier role. No generic CRUD. */
 export default {
   routes: [
     {
@@ -12,6 +12,12 @@ export default {
       path: '/atelier/pro/requests/:id',
       handler: 'api::service-request.service-request.proDetail',
       config: { auth: { scope: ['api::service-request.service-request.proDetail'] } },
+    },
+    {
+      method: 'POST',
+      path: '/atelier/pro/requests/:id/review',
+      handler: 'api::service-request.service-request.proReview',
+      config: { auth: { scope: ['api::service-request.service-request.proReview'] } },
     },
   ],
 }

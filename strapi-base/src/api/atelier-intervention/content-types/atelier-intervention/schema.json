@@ -1,0 +1,68 @@
+{
+  "kind": "collectionType",
+  "collectionName": "atelier_interventions",
+  "info": {
+    "singularName": "atelier-intervention",
+    "pluralName": "atelier-interventions",
+    "displayName": "Intervention Atelier",
+    "description": "Prise en charge privée liée à une demande acceptée."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 64
+    },
+    "request_key": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "private": true,
+      "maxLength": 24
+    },
+    "request": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::service-request.service-request",
+      "required": true,
+      "private": true
+    },
+    "customer": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true,
+      "private": true
+    },
+    "customer_watch": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::customer-watch.customer-watch",
+      "required": true,
+      "private": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "opened",
+        "received",
+        "diagnosis",
+        "awaiting_approval",
+        "in_progress",
+        "awaiting_part",
+        "quality_control",
+        "report_ready",
+        "completed",
+        "impossible",
+        "cancelled"
+      ],
+      "required": true,
+      "default": "opened"
+    }
+  }
+}

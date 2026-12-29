@@ -16,6 +16,7 @@ const LEGACY_WATCH_UID = 'api::watch-file.watch-file'
 
 type User = { id: number; email?: string }
 const WATCH_FIELDS = ['reference', 'source', 'marque', 'modele', 'referencePiece', 'mouvement', 'calibre']
+const REVIEW_FIELDS = ['review_status', 'review_response']
 const REQUEST_FIELDS = ['type', 'watch_description', 'description', 'status', 'admin_response', 'createdAt', 'updatedAt']
 const LEGACY_POPULATE = {
   customer: { fields: ['id'] },
@@ -60,6 +61,7 @@ function toResponse(entry: any, admin = false) {
 
   return {
     ...pick(entry, ['id', 'documentId', ...REQUEST_FIELDS]),
+    ...(watch && customer?.id && watch.customer?.id === customer.id ? pick(entry, REVIEW_FIELDS) : {}),
     customer: pick(customer, ['id', 'documentId', 'email', 'username']),
     watch_file: legacy && (admin || canAccessLegacy(legacy, customer?.id))
       ? { ...pick(legacy, ['id', 'documentId', 'reference']), product: pick(legacy.product, ['id', 'documentId', 'name']) }
@@ -89,6 +91,14 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
     ...createProfessionalReader({
       documents: requests,
       statuses: REQUEST_STATUSES,
+      workflow: {
+        transaction: (work) => strapi.db.transaction(async () => work()),
+        createEvent: (data) => (strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any).create({ data }),
+        createIntervention: (data) => (strapi.documents('api::atelier-intervention.atelier-intervention' as any) as any).create({ data }),
+        updateRequest: (documentId, data) => requests().update({ documentId, data }),
+        findEvents: (query) => (strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any).findMany(query),
+        findIntervention: (query) => (strapi.documents('api::atelier-intervention.atelier-intervention' as any) as any).findFirst(query),
+      },
       findUser: (id) => strapi.db.query('plugin::users-permissions.user').findOne({
         where: { id },
         select: ['id', 'email', 'blocked', 'confirmed'],
@@ -109,7 +119,7 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       const entries = await requests().findMany({
         ...sanitizedQuery,
         filters: mergeFilters(sanitizedQuery.filters, ownershipFilter),
-        fields: REQUEST_FIELDS,
+        fields: [...REQUEST_FIELDS, ...REVIEW_FIELDS],
         populate: SAFE_POPULATE,
       })
 
@@ -124,7 +134,7 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       const { id } = ctx.params as { id: string }
       const entry = await requests().findOne({
         documentId: id,
-        fields: REQUEST_FIELDS,
+        fields: [...REQUEST_FIELDS, ...REVIEW_FIELDS],
         populate: SAFE_POPULATE,
       })
       if (!entry) return ctx.notFound('Demande introuvable')
@@ -226,6 +236,8 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
           const entry = await requests().create({
             data: {
               ...base,
+              review_status: 'submitted',
+              review_version: 0,
               watch_description: watchLabel(watch).slice(0, 250),
               customer_watch: { connect: [{ documentId: watch.documentId }] },
               submission_key: submissionKey,
@@ -250,6 +262,10 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
 
     async update(ctx) {
       if (!canManage(ctx)) return ctx.forbidden('Accès réservé à l’atelier')
+      const current = await requests().findOne({
+        documentId: ctx.params.id, fields: ['review_status'], populate: { customer_watch: { fields: ['reference'] } },
+      })
+      if (current?.customer_watch || current?.review_status) return ctx.forbidden('Utiliser les décisions Atelier pour cette demande')
       const data = (ctx.request.body as { data?: unknown })?.data
       if (!isRecord(data) || Object.keys(data).some((key) => !['status', 'admin_response'].includes(key))) {
         return ctx.badRequest('Modification non autorisée')
@@ -266,6 +282,10 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
 
     async delete(ctx) {
       if (!canManage(ctx)) return ctx.forbidden('Accès réservé à l’atelier')
+      const current = await requests().findOne({
+        documentId: ctx.params.id, fields: ['review_status'], populate: { customer_watch: { fields: ['reference'] } },
+      })
+      if (current?.customer_watch || current?.review_status) return ctx.forbidden('Suppression interdite pour une demande Atelier')
       return super.delete(ctx)
     },
   }

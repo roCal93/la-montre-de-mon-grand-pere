@@ -1,0 +1,68 @@
+{
+  "kind": "collectionType",
+  "collectionName": "atelier_status_events",
+  "info": {
+    "singularName": "atelier-status-event",
+    "pluralName": "atelier-status-events",
+    "displayName": "Historique Atelier",
+    "description": "Journal des décisions de pré-évaluation."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "transition_key": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "private": true,
+      "maxLength": 64
+    },
+    "request": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::service-request.service-request",
+      "required": true,
+      "private": true
+    },
+    "actor": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true,
+      "private": true
+    },
+    "version": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "from_status": {
+      "type": "enumeration",
+      "enum": [
+        "submitted",
+        "needs_info",
+        "accepted",
+        "refused",
+        "cancelled"
+      ],
+      "required": true
+    },
+    "to_status": {
+      "type": "enumeration",
+      "enum": [
+        "submitted",
+        "needs_info",
+        "accepted",
+        "refused",
+        "cancelled"
+      ],
+      "required": true
+    },
+    "message": {
+      "type": "text",
+      "required": true
+    }
+  }
+}

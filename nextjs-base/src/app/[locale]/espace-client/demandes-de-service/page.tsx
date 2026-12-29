@@ -2,6 +2,7 @@ import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { redirect } from 'next/navigation'
 import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import Link from 'next/link'
+import { REQUEST_STATUS_COLORS, REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
 import { isAtelierPreviewEnabled, isAtelierTestAccount } from '@/lib/atelier/preview'
 
 interface ServiceRequest {
@@ -15,6 +16,8 @@ interface ServiceRequest {
   status: string
   createdAt: string
   admin_response?: string
+  review_status?: string | null
+  review_response?: string | null
 }
 
 interface StrapiList<T> {
@@ -115,6 +118,8 @@ export default async function DemandesDeServicePage({
               req.watch_file?.reference ||
               ''
 
+            const displayStatus = atelierPreview ? req.review_status ?? req.status : req.status
+            const response = atelierPreview ? req.review_response || req.admin_response : req.admin_response
             return (
               <li
                 key={req.documentId}
@@ -139,22 +144,23 @@ export default async function DemandesDeServicePage({
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_COLORS[req.status] ?? 'bg-stone-100 text-stone-600'}`}
+                    className={`shrink-0 inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${(atelierPreview ? REQUEST_STATUS_COLORS : STATUS_COLORS)[displayStatus] ?? 'bg-stone-100 text-stone-600'}`}
                   >
-                    {STATUS_LABELS[req.status] ?? req.status}
+                    {(atelierPreview ? REQUEST_STATUS_LABELS : STATUS_LABELS)[displayStatus] ?? displayStatus}
                   </span>
                 </div>
 
-                {req.admin_response && (
+                {response && (
                   <div className="mt-3 rounded-lg bg-amber-50 border border-amber-100 px-4 py-3 dark:bg-amber-950 dark:border-amber-800">
                     <p className="text-xs font-medium text-amber-900 mb-1 dark:text-amber-300">
                       Réponse de l&apos;atelier :
                     </p>
                     <p className="text-sm text-amber-800 dark:text-amber-400">
-                      {req.admin_response}
+                      {response}
                     </p>
                   </div>
                 )}
+                {atelierPreview && req.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les conditions de prise en charge et les instructions avant tout envoi.</p>}
               </li>
             )
           })}

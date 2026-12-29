@@ -10,6 +10,8 @@ export type AtelierRequest = {
   status: string
   description: string
   admin_response?: string | null
+  review_status?: string | null
+  review_response?: string | null
   createdAt?: string
   updatedAt?: string
 }
@@ -24,6 +26,9 @@ export const REQUEST_TYPE_LABELS: Record<string, string> = {
 
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
   pending: 'En attente',
+  submitted: 'À pré-évaluer',
+  needs_info: 'Complément demandé',
+  refused: 'Refusée',
   in_progress: 'En cours de traitement',
   quote_sent: 'Devis envoyé',
   accepted: 'Acceptée',
@@ -32,6 +37,9 @@ export const REQUEST_STATUS_LABELS: Record<string, string> = {
 }
 
 export const REQUEST_STATUS_COLORS: Record<string, string> = {
+  submitted: 'bg-stone-100 text-stone-700 dark:bg-neutral-700 dark:text-neutral-200',
+  needs_info: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+  refused: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
   pending: 'bg-stone-100 text-stone-700 dark:bg-neutral-700 dark:text-neutral-200',
   in_progress: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
   quote_sent: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',

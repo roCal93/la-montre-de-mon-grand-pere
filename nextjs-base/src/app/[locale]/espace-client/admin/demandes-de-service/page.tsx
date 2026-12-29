@@ -5,6 +5,8 @@ import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { isAtelierProfessionalPreview } from '@/lib/atelier/preview'
 import { privateWatchLabel, type PrivateWatch } from '@/lib/atelier/request'
+import type { ReviewState } from '@/lib/atelier/review'
+import { REQUEST_STATUS_COLORS, REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
 
 interface ServiceRequestAdmin {
   documentId: string
@@ -15,6 +17,7 @@ interface ServiceRequestAdmin {
   createdAt: string
   admin_response?: string
   customer?: { id: number; email?: string; username?: string }
+  review?: ReviewState | null
   customer_watch?: PrivateWatch | null
   watch_file?: {
     documentId: string
@@ -86,16 +89,13 @@ export default async function AdminDemandesDeServicePage({
   const { locale } = await params
   const { status, page: requestedPage } = await searchParams
   const page = typeof requestedPage === 'string' && /^[1-9][0-9]{0,3}$/.test(requestedPage) ? Number(requestedPage) : 1
-  const activeStatus =
-    status && STATUS_OPTIONS.some((item) => item.value === status)
-      ? status
-      : 'all'
-
   const strapiUser = await getCurrentStrapiUser()
 
   if (!strapiUser) redirect(`/${locale}/espace-client/connexion`)
   const professional = isAtelierProfessionalPreview(process.env, strapiUser.email)
   if (!professional && !isAdminUser(strapiUser)) notFound()
+  const statusOptions = professional ? REVIEW_OPTIONS : STATUS_OPTIONS
+  const activeStatus = status && statusOptions.some(item => item.value === status) ? status : 'all'
 
   const query = new URLSearchParams()
   query.set('adminAll', 'true')
@@ -110,7 +110,7 @@ export default async function AdminDemandesDeServicePage({
   }
 
   const proQuery = new URLSearchParams({ page: String(page) })
-  if (activeStatus !== 'all') proQuery.set('status', activeStatus)
+  if (activeStatus !== 'all') proQuery.set('review', activeStatus)
   const result = await strapiAuthGet<StrapiList<ServiceRequestAdmin>>(
     professional ? `/atelier/pro/requests?${proQuery.toString()}` : `/service-requests?${query.toString()}`,
     0
@@ -138,11 +138,11 @@ export default async function AdminDemandesDeServicePage({
         {professional ? 'Demandes reçues' : 'Demandes de service'}
       </h1>
       <p className="mt-1 text-sm text-neutral-500">
-        {requests.length} demande{requests.length !== 1 ? 's' : ''}{professional ? ' sur cette page · Consultation en lecture seule' : ''}
+        {requests.length} demande{requests.length !== 1 ? 's' : ''}{professional ? ' sur cette page' : ''}
       </p>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {STATUS_OPTIONS.map((option) => {
+        {statusOptions.map((option) => {
           const isActive = activeStatus === option.value
           const href =
             option.value === 'all'
@@ -182,6 +182,8 @@ export default async function AdminDemandesDeServicePage({
               request.watch_description ??
               'Montre non renseignée'
 
+            const displayStatus = professional ? request.review?.status ?? request.status : request.status
+            const response = professional ? request.review?.response || request.admin_response : request.admin_response
             return (
               <li
                 key={request.documentId}
@@ -207,13 +209,13 @@ export default async function AdminDemandesDeServicePage({
                     <p className="mt-3 text-sm text-neutral-700 dark:text-neutral-300">
                       {request.description}
                     </p>
-                    {request.admin_response && (
+                    {response && (
                       <div className="mt-3 rounded-lg bg-amber-50 border border-amber-100 px-4 py-3 dark:bg-amber-950 dark:border-amber-800">
                         <p className="text-xs font-medium text-amber-900 mb-1 dark:text-amber-300">
                           Dernière réponse atelier
                         </p>
                         <p className="text-sm text-amber-800 dark:text-amber-400">
-                          {request.admin_response}
+                          {response}
                         </p>
                       </div>
                     )}
@@ -221,15 +223,15 @@ export default async function AdminDemandesDeServicePage({
 
                   <div className="flex shrink-0 flex-row items-center gap-3 sm:flex-col sm:items-end">
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_COLORS[request.status] ?? 'bg-stone-100 text-stone-600'}`}
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${(professional ? REQUEST_STATUS_COLORS : STATUS_COLORS)[displayStatus] ?? 'bg-stone-100 text-stone-600'}`}
                     >
-                      {STATUS_LABELS[request.status] ?? request.status}
+                      {(professional ? REQUEST_STATUS_LABELS : STATUS_LABELS)[displayStatus] ?? displayStatus}
                     </span>
                     <Link
                       href={`/${locale}/espace-client/admin/demandes-de-service/${request.documentId}`}
                       className="inline-flex items-center border border-neutral-400 px-3 py-2 font-[family-name:var(--font-geist-mono)] text-[11px] uppercase tracking-[0.08em] text-neutral-700 transition-colors hover:border-black hover:text-black dark:border-neutral-600 dark:text-neutral-300 dark:hover:border-neutral-300 dark:hover:text-white"
                     >
-                      {professional ? 'Consulter' : 'Traiter'}
+                      {professional && !request.review?.canReview ? 'Consulter' : 'Traiter'}
                     </Link>
                   </div>
                 </div>

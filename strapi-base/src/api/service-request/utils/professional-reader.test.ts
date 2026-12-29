@@ -102,6 +102,7 @@ test('list uses only bounded fixed query with allowlisted filters and projection
   assert.deepEqual(result, {
     data: [{
       documentId: id, type: 'reparation', description: 'Test Omega', status: 'pending',
+      review: { status: 'submitted', version: 0, response: null, canReview: true },
       customer: { email: 'atelier-b@example.invalid', username: 'B' },
       customer_watch: { documentId: 'bbbbbbbbbbbbbbbbbbbbbbbb', reference: 'MGP-M-TEST', marque: 'Omega', calibre: '601' },
       watch_file: null,

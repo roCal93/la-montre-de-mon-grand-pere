@@ -1,7 +1,7 @@
 const WATCH_UID = 'api::customer-watch.customer-watch'
 const REQUEST_UID = 'api::service-request.service-request'
 const WATCH_FIELDS = ['reference', 'source', 'marque', 'modele', 'referencePiece', 'mouvement', 'calibre', 'createdAt']
-const REQUEST_FIELDS = ['type', 'description', 'status', 'admin_response', 'createdAt', 'updatedAt']
+const REQUEST_FIELDS = ['type', 'description', 'status', 'admin_response', 'review_status', 'review_response', 'createdAt', 'updatedAt']
 
 function pick(entry: Record<string, unknown>, fields: string[]) {
   return Object.fromEntries(fields.filter(key => entry[key] !== undefined).map(key => [key, entry[key]]))
