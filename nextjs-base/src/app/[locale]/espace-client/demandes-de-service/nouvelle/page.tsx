@@ -6,7 +6,7 @@ import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import { NouvelleDemandeForm } from './NouvelleDemandeForm'
 import { AtelierDemandeForm } from './AtelierDemandeForm'
 import { isAtelierPreviewEnabled, isAtelierTestAccount } from '@/lib/atelier/preview'
-import { privateWatchesFromRequests, type PrivateWatch } from '@/lib/atelier/request'
+import type { PrivateWatch } from '@/lib/atelier/request'
 import Link from 'next/link'
 
 interface WatchFile {
@@ -17,8 +17,10 @@ interface WatchFile {
 
 export default async function NouvelleDemandeServicePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>
+  searchParams: Promise<{ watch?: string | string[] }>
 }) {
   const { locale } = await params
   const strapiUser = await getCurrentStrapiUser()
@@ -39,8 +41,8 @@ export default async function NouvelleDemandeServicePage({
   )
 
   if (isAtelierPreviewEnabled(process.env) && isAtelierTestAccount(strapiUser.email)) {
-    const requests = await strapiAuthGet<{ data: Array<{ customer_watch?: PrivateWatch | null }> }>(
-      '/service-requests?sort=createdAt:desc',
+    const requests = await strapiAuthGet<{ data: PrivateWatch[] }>(
+      '/atelier/my-watches',
       0,
     )
     const entries = requests.data?.data
@@ -53,11 +55,14 @@ export default async function NouvelleDemandeServicePage({
       )
     }
 
+    const { watch } = await searchParams
+
     return (
       <AtelierDemandeForm
         locale={locale}
         watchFiles={watchFiles}
-        privateWatches={privateWatchesFromRequests(entries)}
+        privateWatches={entries}
+        initialWatchId={typeof watch === 'string' ? watch : undefined}
         legacyUnavailable={Boolean(legacy.error)}
       />
     )

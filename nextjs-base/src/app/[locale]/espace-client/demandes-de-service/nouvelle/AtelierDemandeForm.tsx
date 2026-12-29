@@ -42,12 +42,17 @@ interface Props {
   watchFiles: LegacyWatch[]
   privateWatches: PrivateWatch[]
   legacyUnavailable: boolean
+  initialWatchId?: string
 }
 
-export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyUnavailable }: Props) {
+export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyUnavailable, initialWatchId }: Props) {
   const router = useRouter()
   const listPath = `/${locale}/espace-client/demandes-de-service`
-  const [selection, setSelection] = useState(watchFiles.length || privateWatches.length ? '' : 'new')
+  const [selection, setSelection] = useState(
+    initialWatchId && privateWatches.some(watch => watch.documentId === initialWatchId)
+      ? `private:${initialWatchId}`
+      : watchFiles.length || privateWatches.length ? '' : 'new',
+  )
   const [type, setType] = useState<ServiceType>('reparation')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
