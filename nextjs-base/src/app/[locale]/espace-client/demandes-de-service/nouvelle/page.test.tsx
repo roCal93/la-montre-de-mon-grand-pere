@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { getCurrentStrapiUserMock, redirectMock, strapiAuthGetMock } =
   vi.hoisted(() => ({
@@ -34,6 +34,8 @@ vi.mock('./NouvelleDemandeForm', () => ({
   }),
 }))
 
+vi.mock('./AtelierDemandeForm', () => ({ AtelierDemandeForm: () => null }))
+
 import NouvelleDemandeServicePage from './page'
 
 describe('NouvelleDemandeServicePage', () => {
@@ -43,11 +45,16 @@ describe('NouvelleDemandeServicePage', () => {
     strapiAuthGetMock.mockReset()
   })
 
+  afterEach(() => { vi.unstubAllEnvs() })
+
   it('redirects unauthenticated users to login', async () => {
     getCurrentStrapiUserMock.mockResolvedValue(null)
 
     await expect(
-      NouvelleDemandeServicePage({ params: Promise.resolve({ locale: 'fr' }) })
+      NouvelleDemandeServicePage({
+        params: Promise.resolve({ locale: 'fr' }),
+        searchParams: Promise.resolve({}),
+      })
     ).rejects.toThrow('REDIRECT:/fr/espace-client/connexion')
   })
 
@@ -71,6 +78,7 @@ describe('NouvelleDemandeServicePage', () => {
 
     const result = await NouvelleDemandeServicePage({
       params: Promise.resolve({ locale: 'fr' }),
+      searchParams: Promise.resolve({}),
     })
 
     expect(strapiAuthGetMock).toHaveBeenCalledWith(
@@ -89,5 +97,29 @@ describe('NouvelleDemandeServicePage', () => {
       },
     })
     expect(redirectMock).not.toHaveBeenCalled()
+  })
+
+  it('loads private watches directly and passes the requested watch to the Atelier form', async () => {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    vi.stubEnv('ATELIER_PREVIEW_ENABLED', 'true')
+    vi.stubEnv('NEXT_PUBLIC_STRAPI_URL', 'https://strapi-staging-staging-69ae.up.railway.app')
+    getCurrentStrapiUserMock.mockResolvedValue({
+      id: 2, email: 'atelier-b@example.invalid', username: 'atelier-test-b',
+    })
+    const watch = { documentId: 'bbbbbbbbbbbbbbbbbbbbbbbb', reference: 'MGP-M-test', marque: 'Omega' }
+
+    strapiAuthGetMock
+      .mockResolvedValueOnce({ data: { data: [] }, error: null })
+      .mockResolvedValueOnce({ data: { data: [watch] }, error: null })
+
+    const result = await NouvelleDemandeServicePage({
+      params: Promise.resolve({ locale: 'fr' }),
+      searchParams: Promise.resolve({ watch: watch.documentId }),
+    })
+
+    expect(strapiAuthGetMock).toHaveBeenCalledWith('/atelier/my-watches', 0)
+    expect(result).toMatchObject({
+      props: { locale: 'fr', privateWatches: [watch], initialWatchId: watch.documentId },
+    })
   })
 })
