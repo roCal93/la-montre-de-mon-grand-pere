@@ -41,6 +41,15 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Annulée' },
 ] as const
 
+const REVIEW_OPTIONS = [
+  { value: 'all', label: 'Toutes' },
+  { value: 'submitted', label: 'À pré-évaluer' },
+  { value: 'needs_info', label: 'Complément demandé' },
+  { value: 'accepted', label: 'Acceptées' },
+  { value: 'refused', label: 'Refusées' },
+  { value: 'cancelled', label: 'Annulées' },
+] as const
+
 const TYPE_LABELS: Record<string, string> = {
   retour_garantie: 'Retour sous garantie',
   reparation: 'Réparation',
@@ -94,7 +103,7 @@ export default async function AdminDemandesDeServicePage({
   if (!strapiUser) redirect(`/${locale}/espace-client/connexion`)
   const professional = isAtelierProfessionalPreview(process.env, strapiUser.email)
   if (!professional && !isAdminUser(strapiUser)) notFound()
-  const statusOptions = professional ? REVIEW_OPTIONS : STATUS_OPTIONS
+  const statusOptions: readonly { value: string; label: string }[] = professional ? REVIEW_OPTIONS : STATUS_OPTIONS
   const activeStatus = status && statusOptions.some(item => item.value === status) ? status : 'all'
 
   const query = new URLSearchParams()
