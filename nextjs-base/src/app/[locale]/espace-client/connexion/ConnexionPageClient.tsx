@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { loginWithStrapiSession, sessionMatchesEmail } from '@/lib/customer-login-flow'
 
 const schema = z.object({
   email: z.string().email('Email invalide'),
@@ -30,10 +31,11 @@ export function resolvePostLoginPath(locale: string, fromParam: string | null) {
 }
 
 async function resetSessionCookies() {
-  await fetch('/api/auth/reset-session', {
+  const response = await fetch('/api/auth/reset-session', {
     method: 'POST',
     credentials: 'same-origin',
   })
+  if (!response.ok) throw new Error('Réinitialisation de session impossible')
 }
 
 async function createStrapiSession(email: string, password: string) {
@@ -44,10 +46,10 @@ async function createStrapiSession(email: string, password: string) {
     body: JSON.stringify({ email, password }),
   })
 
-  return response.ok
+  return response.status
 }
 
-async function waitForAuthSession() {
+async function waitForAuthSession(email: string) {
   for (let attempt = 0; attempt < 8; attempt++) {
     const response = await fetch('/api/auth/session', {
       credentials: 'same-origin',
@@ -59,7 +61,7 @@ async function waitForAuthSession() {
         user?: { email?: string }
       } | null
 
-      if (session?.user?.email) {
+      if (sessionMatchesEmail(session, email)) {
         return true
       }
     }
@@ -85,32 +87,32 @@ export function ConnexionPageClient({ locale }: { locale: string }) {
   const onSubmit = async (data: FormData) => {
     setError(null)
 
-    try {
-      await resetSessionCookies()
-    } catch {
-      // Keep going; sign-in will still provide the underlying auth error.
-    }
-
-    const hasStrapiSession = await createStrapiSession(
-      data.email,
-      data.password
-    )
-    if (!hasStrapiSession) {
-      setError('Email ou mot de passe incorrect.')
-      return
-    }
-
-    const result = await signIn('credentials', {
-      email: data.email,
-      password: data.password,
-      redirect: false,
+    const outcome = await loginWithStrapiSession(data.email, data.password, {
+      resetSession: resetSessionCookies,
+      createSession: createStrapiSession,
+      syncSession: email => signIn('credentials', {
+        email,
+        syncStrapiSession: 'true',
+        redirect: false,
+      }),
+      waitForSession: waitForAuthSession,
     })
 
-    if (result?.error) {
-      setError('Email ou mot de passe incorrect.')
-    } else {
-      await waitForAuthSession()
-      window.location.assign(redirectPath)
+    switch (outcome) {
+      case 'success':
+        window.location.assign(redirectPath)
+        break
+      case 'invalid-credentials':
+        setError('Email ou mot de passe incorrect.')
+        break
+      case 'rate-limited':
+        setError('Trop de tentatives. Réessayez dans quelques minutes.')
+        break
+      case 'sync-failed':
+        setError('Vos identifiants ont été acceptés, mais la session du site n’a pas pu être synchronisée. Réessayez.')
+        break
+      default:
+        setError('La connexion est momentanément indisponible. Réessayez.')
     }
   }
 
