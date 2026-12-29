@@ -13,3 +13,8 @@ export function isAtelierPreviewEnabled(env: PreviewEnv): boolean {
 export function isAtelierTestAccount(email: string | null | undefined): boolean {
   return !!email && TEST_ACCOUNTS.has(email.trim().toLowerCase())
 }
+
+/** Navigation hint only; the Strapi professional endpoint verifies the current role. */
+export function isAtelierProfessionalPreview(env: PreviewEnv, email: string | null | undefined): boolean {
+  return isAtelierPreviewEnabled(env) && email?.trim().toLowerCase() === 'atelier-pro@example.invalid'
+}

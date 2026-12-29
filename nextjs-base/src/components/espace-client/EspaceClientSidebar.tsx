@@ -28,15 +28,19 @@ const ADMIN_NAV_SERVICE_REQUESTS_ITEM = {
 export function EspaceClientSidebar({
   locale,
   isAdmin = false,
+  isAtelierProfessional = false,
 }: {
   locale: string
   isAdmin?: boolean
+  isAtelierProfessional?: boolean
 }) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const localePrefix = `/${locale}`
-  const navItems = isAdmin
+  const navItems = isAtelierProfessional
+    ? [...BASE_NAV_ITEMS, { ...ADMIN_NAV_SERVICE_REQUESTS_ITEM, label: 'Atelier — Demandes reçues' }]
+    : isAdmin
     ? [...BASE_NAV_ITEMS, ADMIN_NAV_ITEM, ADMIN_NAV_SERVICE_REQUESTS_ITEM]
     : BASE_NAV_ITEMS
 

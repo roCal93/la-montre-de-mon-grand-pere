@@ -7,6 +7,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { factories } from '@strapi/strapi'
 import { isRecord, parseSubmission, REQUEST_STATUSES, watchLabel } from '../utils/submission'
 
+import { createProfessionalReader } from '../utils/professional-reader'
+
 type UID = 'api::service-request.service-request'
 const MODEL_UID: UID = 'api::service-request.service-request'
 const WATCH_UID = 'api::customer-watch.customer-watch'
@@ -84,6 +86,15 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
   const legacyWatches = () => strapi.documents(LEGACY_WATCH_UID) as any
 
   return {
+    ...createProfessionalReader({
+      documents: requests,
+      statuses: REQUEST_STATUSES,
+      findUser: (id) => strapi.db.query('plugin::users-permissions.user').findOne({
+        where: { id },
+        select: ['id', 'email', 'blocked', 'confirmed'],
+        populate: { role: { select: ['name'] } },
+      }),
+    }),
     async find(ctx) {
       const user = ctx.state.user as User | null
       if (!user) return ctx.unauthorized('Authentification requise')

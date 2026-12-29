@@ -3,6 +3,8 @@ import { isAdminUser } from '@/lib/is-admin-user'
 import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { isAtelierProfessionalPreview } from '@/lib/atelier/preview'
+import { privateWatchLabel, type PrivateWatch } from '@/lib/atelier/request'
 
 interface ServiceRequestAdmin {
   documentId: string
@@ -13,6 +15,7 @@ interface ServiceRequestAdmin {
   createdAt: string
   admin_response?: string
   customer?: { id: number; email?: string; username?: string }
+  customer_watch?: PrivateWatch | null
   watch_file?: {
     documentId: string
     reference?: string
@@ -22,6 +25,7 @@ interface ServiceRequestAdmin {
 
 interface StrapiList<T> {
   data: T[]
+  meta?: { page: number; hasMore: boolean }
 }
 
 const STATUS_OPTIONS = [
@@ -77,10 +81,11 @@ export default async function AdminDemandesDeServicePage({
   searchParams,
 }: {
   params: Promise<{ locale: string }>
-  searchParams: Promise<{ status?: string }>
+  searchParams: Promise<{ status?: string; page?: string }>
 }) {
   const { locale } = await params
-  const { status } = await searchParams
+  const { status, page: requestedPage } = await searchParams
+  const page = typeof requestedPage === 'string' && /^[1-9][0-9]{0,3}$/.test(requestedPage) ? Number(requestedPage) : 1
   const activeStatus =
     status && STATUS_OPTIONS.some((item) => item.value === status)
       ? status
@@ -89,7 +94,8 @@ export default async function AdminDemandesDeServicePage({
   const strapiUser = await getCurrentStrapiUser()
 
   if (!strapiUser) redirect(`/${locale}/espace-client/connexion`)
-  if (!isAdminUser(strapiUser)) notFound()
+  const professional = isAtelierProfessionalPreview(process.env, strapiUser.email)
+  if (!professional && !isAdminUser(strapiUser)) notFound()
 
   const query = new URLSearchParams()
   query.set('adminAll', 'true')
@@ -103,23 +109,36 @@ export default async function AdminDemandesDeServicePage({
     query.set('filters[status][$eq]', activeStatus)
   }
 
-  const { data } = await strapiAuthGet<StrapiList<ServiceRequestAdmin>>(
-    `/service-requests?${query.toString()}`,
+  const proQuery = new URLSearchParams({ page: String(page) })
+  if (activeStatus !== 'all') proQuery.set('status', activeStatus)
+  const result = await strapiAuthGet<StrapiList<ServiceRequestAdmin>>(
+    professional ? `/atelier/pro/requests?${proQuery.toString()}` : `/service-requests?${query.toString()}`,
     0
   )
+  const { data } = result
+  if (professional && [401, 403, 404].includes(result.status)) notFound()
+  if (professional && (result.error || !Array.isArray(data?.data))) {
+    return <p role="alert" className="border border-neutral-200 p-6 text-sm dark:border-neutral-700">Impossible de charger les demandes Atelier. Réessayez ultérieurement.</p>
+  }
+  const listHref = `/${locale}/espace-client/admin/demandes-de-service`
+  function pageHref(target: number) {
+    const params = new URLSearchParams({ page: String(target) })
+    if (activeStatus !== 'all') params.set('status', activeStatus)
+    return `${listHref}?${params.toString()}`
+  }
 
   const requests = data?.data ?? []
 
   return (
     <div>
       <p className="font-[family-name:var(--font-geist-mono)] text-[11px] uppercase tracking-[0.18em] text-neutral-500">
-        Admin
+        {professional ? 'Atelier' : 'Admin'}
       </p>
       <h1 className="mt-2 text-3xl font-semibold tracking-[0.01em] text-neutral-900 dark:text-white">
-        Demandes de service
+        {professional ? 'Demandes reçues' : 'Demandes de service'}
       </h1>
       <p className="mt-1 text-sm text-neutral-500">
-        {requests.length} demande{requests.length !== 1 ? 's' : ''}
+        {requests.length} demande{requests.length !== 1 ? 's' : ''}{professional ? ' sur cette page · Consultation en lecture seule' : ''}
       </p>
 
       <div className="mt-6 flex flex-wrap gap-2">
@@ -157,6 +176,7 @@ export default async function AdminDemandesDeServicePage({
         <ul className="mt-8 space-y-4">
           {requests.map((request) => {
             const watchLabel =
+              professional && request.customer_watch ? privateWatchLabel(request.customer_watch) :
               request.watch_file?.product?.name ??
               request.watch_file?.reference ??
               request.watch_description ??
@@ -209,7 +229,7 @@ export default async function AdminDemandesDeServicePage({
                       href={`/${locale}/espace-client/admin/demandes-de-service/${request.documentId}`}
                       className="inline-flex items-center border border-neutral-400 px-3 py-2 font-[family-name:var(--font-geist-mono)] text-[11px] uppercase tracking-[0.08em] text-neutral-700 transition-colors hover:border-black hover:text-black dark:border-neutral-600 dark:text-neutral-300 dark:hover:border-neutral-300 dark:hover:text-white"
                     >
-                      Traiter
+                      {professional ? 'Consulter' : 'Traiter'}
                     </Link>
                   </div>
                 </div>
@@ -217,6 +237,13 @@ export default async function AdminDemandesDeServicePage({
             )
           })}
         </ul>
+      )}
+      {professional && (page > 1 || data?.meta?.hasMore) && (
+        <nav aria-label="Pagination" className="mt-6 flex items-center gap-4 text-sm">
+          {page > 1 && <Link className="underline" href={pageHref(page - 1)}>Précédente</Link>}
+          <span>Page {page}</span>
+          {data?.meta?.hasMore && page < 9999 && <Link className="underline" href={pageHref(page + 1)}>Suivante</Link>}
+        </nav>
       )}
     </div>
   )
