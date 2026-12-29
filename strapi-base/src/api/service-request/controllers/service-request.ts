@@ -92,7 +92,9 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       documents: requests,
       statuses: REQUEST_STATUSES,
       workflow: {
-        transaction: (work) => strapi.db.transaction(async () => work()),
+        transaction: async <T>(work: () => Promise<T>): Promise<T> => {
+          return await strapi.db.transaction(async () => await work())
+        },
         createEvent: (data) => (strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any).create({ data }),
         createIntervention: (data) => (strapi.documents('api::atelier-intervention.atelier-intervention' as any) as any).create({ data }),
         updateRequest: (documentId, data) => requests().update({ documentId, data }),
