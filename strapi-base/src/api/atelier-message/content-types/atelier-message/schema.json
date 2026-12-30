@@ -51,6 +51,10 @@
       "unique": true,
       "private": true,
       "maxLength": 96
+    },
+    "read_at": {
+      "type": "datetime",
+      "private": true
     }
   }
 }

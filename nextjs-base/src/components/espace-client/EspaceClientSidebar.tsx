@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
+import { AtelierUnreadBadge } from './AtelierUnread'
 import { performLogout } from './logout'
 
 const BASE_NAV_ITEMS = [
@@ -129,6 +130,8 @@ export function EspaceClientSidebar({
                       ].join(' ')}
                     >
                       <span className="relative z-10">{item.label}</span>
+                      {item.href === (isAtelierProfessional ? ADMIN_NAV_SERVICE_REQUESTS_ITEM.href : '/espace-client/demandes-de-service') &&
+                        <AtelierUnreadBadge compact />}
                       <span
                         aria-hidden
                         className={[

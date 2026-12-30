@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { mergeThreadEntries, messageAttempt, type ThreadEntry, type ThreadPage } from '@/lib/atelier/thread'
+import { mergeThreadEntries, messageAttempt, unreadMessageIds, type ThreadEntry, type ThreadPage } from '@/lib/atelier/thread'
+import { useAtelierUnread } from './AtelierUnread'
 import { REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
 
 type Props = { requestId: string; professional?: boolean }
@@ -20,6 +21,8 @@ export function AtelierThread({ requestId, professional = false }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
+  const { refresh: refreshUnread } = useAtelierUnread()
+  const [readError, setReadError] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
   const attempt = useRef<{ body: string; id: string } | null>(null)
   const submitting = useRef(false)
@@ -46,6 +49,7 @@ export function AtelierThread({ requestId, professional = false }: Props) {
       setEntries(previous => mergeThreadEntries(before ? previous : [], incoming))
       setNextBefore(page.nextBefore)
       setLoaded(true)
+      setReadError(null)
     } catch (error) {
       if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : 'Impossible de charger la conversation.')
     } finally {
@@ -58,6 +62,47 @@ export function AtelierThread({ requestId, professional = false }: Props) {
     void load(undefined, controller.signal)
     return () => controller.abort()
   }, [load])
+
+  useEffect(() => {
+    if (!loaded) return
+    const ids = unreadMessageIds(entries)
+    if (!ids.length) return
+    const controller = new AbortController()
+    let busy = false
+    async function acknowledge() {
+      if (busy || controller.signal.aborted || document.visibilityState !== 'visible') return
+      busy = true
+      try {
+        const confirmed = new Set<string>()
+        for (let i = 0; i < ids.length; i += 30) {
+          const batch = ids.slice(i, i + 30)
+          const response = await fetch(`${endpoint}/read`, {
+            method: 'POST', credentials: 'same-origin', signal: controller.signal,
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: batch }),
+          })
+          const payload = await response.json().catch(() => null) as { data?: { readIds: string[] } } | null
+          if (!response.ok || !Array.isArray(payload?.data?.readIds)) throw new Error('Lecture non confirmée.')
+          for (const id of payload.data.readIds) if (batch.includes(id)) confirmed.add(id)
+        }
+        if (controller.signal.aborted) return
+        if (confirmed.size > 0) {
+          setEntries(previous => previous.map(entry => entry.kind === 'message' && confirmed.has(entry.id) ? { ...entry, unread: false } : entry))
+          refreshUnread()
+        }
+        setReadError(confirmed.size === ids.length ? null : 'Certains messages restent non lus. Actualisez la conversation.')
+      } catch {
+        if (!controller.signal.aborted) setReadError('Lecture non confirmée. Actualisez la conversation.')
+      } finally {
+        busy = false
+      }
+    }
+    void acknowledge()
+    document.addEventListener('visibilitychange', acknowledge)
+    return () => {
+      controller.abort()
+      document.removeEventListener('visibilitychange', acknowledge)
+    }
+  }, [loaded, entries, endpoint, refreshUnread])
 
   async function send(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -97,6 +142,7 @@ export function AtelierThread({ requestId, professional = false }: Props) {
           className="text-sm text-neutral-500 underline disabled:opacity-50 dark:text-neutral-400">Actualiser</button>
       </div>
 
+      {readError && <p role="status" className="mt-4 text-sm text-amber-700 dark:text-amber-300">{readError}</p>}
       {loadError && <p role="alert" className="mt-4 border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadError}</p>}
       {loading && !loaded && <p role="status" className="mt-5 text-sm text-neutral-500">Chargement des messages…</p>}
       {loaded && entries.length === 0 && <p className="mt-5 text-sm text-neutral-500">Aucun message pour le moment.</p>}

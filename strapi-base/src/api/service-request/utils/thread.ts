@@ -2,7 +2,7 @@
 const TEST_CUSTOMERS = ['atelier-a@example.invalid', 'atelier-b@example.invalid']
 const TEST_PRO = 'atelier-pro@example.invalid'
 const PAGE_SIZE = 30
-const MESSAGE_FIELDS = ['id', 'body', 'author_kind', 'createdAt']
+const MESSAGE_FIELDS = ['id', 'body', 'author_kind', 'createdAt', 'read_at']
 const MESSAGE_POPULATE = { author: { fields: ['id'] }, customer: { fields: ['id'] } }
 type Participant = { id: number; kind: 'customer' | 'professional' }
 type Dependencies = {
@@ -12,6 +12,7 @@ type Dependencies = {
   findMessage: (query: any) => Promise<any>
   createMessage: (data: any) => Promise<any>
   findEvents: (query: any) => Promise<any[]>
+  markMessageRead: (id: number, readAt: string) => Promise<unknown>
 }
 
 function isDocumentId(value: unknown): value is string {
@@ -36,6 +37,7 @@ function messageDto(row: any, participant: Participant) {
     mine: row.author?.id === participant.id,
     body: row.body,
     createdAt: row.createdAt,
+    unread: row.author_kind !== participant.kind && !row.read_at,
   }
 }
 
@@ -107,7 +109,91 @@ export function createThreadController(deps: Dependencies) {
     request: { documentId: { $eq: thread.id } }, customer: { id: { $eq: thread.customerId } },
   })
 
+  function isIncoming(row: any, thread: { customerId: number; participant: Participant }) {
+    return row.customer?.id === thread.customerId &&
+      row.author_kind !== thread.participant.kind &&
+      (row.author_kind === 'customer' ? row.author?.id === thread.customerId :
+        row.author_kind === 'professional' && row.author?.id !== thread.customerId && Number.isSafeInteger(row.author?.id))
+  }
+
   return {
+    async unreadSummary(ctx: any) {
+      const participant = await authorize(ctx)
+      if (!participant) return
+      const customerFilter = {
+        email: { $in: TEST_CUSTOMERS },
+        ...(participant.kind === 'customer' ? { id: { $eq: participant.id } } : {}),
+      }
+      const counts: Record<string, number> = Object.create(null)
+      let after = 0
+      let total = 0
+      // Scan only incoming unread rows, in bounded batches. Validate both ownership links
+      // again after population. No message bodies or internal IDs are returned.
+      for (let batch = 0; batch < 100; batch++) {
+        const rows = await deps.findMessages({
+          filters: {
+            id: { $gt: after }, read_at: { $null: true },
+            author_kind: { $eq: participant.kind === 'customer' ? 'professional' : 'customer' },
+            customer: customerFilter,
+            request: { customer: customerFilter },
+          },
+          fields: ['id', 'author_kind', 'read_at'],
+          populate: {
+            author: { fields: ['id'] }, customer: { fields: ['id', 'email'] },
+            request: { fields: ['id'], populate: {
+              customer: { fields: ['id', 'email'] },
+              customer_watch: { fields: ['id'], populate: { customer: { fields: ['id'] } } },
+            } },
+          },
+          sort: 'id:asc', limit: 100,
+        })
+        for (const row of rows) {
+          const request = row.request
+          const customer = request?.customer
+          if (!isDocumentId(request?.documentId) || !Number.isSafeInteger(customer?.id) ||
+              !TEST_CUSTOMERS.includes(customer.email) || row.customer?.email !== customer.email ||
+              request.customer_watch?.customer?.id !== customer.id || row.read_at ||
+              (participant.kind === 'customer' && customer.id !== participant.id) ||
+              !isIncoming(row, { customerId: customer.id, participant })) continue
+          counts[request.documentId] = (counts[request.documentId] ?? 0) + 1
+          total++
+        }
+        if (rows.length < 100) return { data: { total, byRequest: counts } }
+        const last = rows[rows.length - 1]?.id
+        if (!Number.isSafeInteger(last) || last <= after) break
+        after = last
+      }
+      // Never silently present a partial count as complete.
+      ctx.status = 503
+      return { error: { message: 'Compteurs momentanément indisponibles' } }
+    },
+
+    async markThreadRead(ctx: any) {
+      const thread = await openThread(ctx)
+      if (!thread) return
+      const input = ctx.request?.body
+      if (!input || typeof input !== 'object' || Array.isArray(input) ||
+          Object.keys(input).some(key => key !== 'ids') ||
+          !Array.isArray(input.ids) || input.ids.length < 1 || input.ids.length > PAGE_SIZE ||
+          !input.ids.every(isDocumentId) || new Set(input.ids).size !== input.ids.length) {
+        return ctx.badRequest('Identifiants de messages invalides')
+      }
+      const rows = await deps.findMessages({
+        filters: { ...scope(thread), documentId: { $in: input.ids },
+          author_kind: { $eq: thread.participant.kind === 'customer' ? 'professional' : 'customer' } },
+        fields: MESSAGE_FIELDS, populate: { ...MESSAGE_POPULATE, request: { fields: ['id'] } }, limit: PAGE_SIZE,
+      })
+      const readIds: string[] = []
+      const at = new Date().toISOString()
+      for (const row of rows) {
+        if (!input.ids.includes(row.documentId) || !Number.isSafeInteger(row.id) ||
+            row.request?.documentId !== thread.id || !isIncoming(row, thread)) continue
+        if (!row.read_at) await deps.markMessageRead(row.id, at)
+        readIds.push(row.documentId)
+      }
+      return { data: { readIds } }
+    },
+
     async readThread(ctx: any) {
       const thread = await openThread(ctx)
       if (!thread) return

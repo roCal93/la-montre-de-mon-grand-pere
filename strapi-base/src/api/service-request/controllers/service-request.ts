@@ -104,6 +104,10 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       findMessage: (query) => messages().findFirst(query),
       createMessage: (data) => messages().create({ data, populate: { author: { fields: ['id'] }, customer: { fields: ['id'] } } }),
       findEvents: (query) => events().findMany(query),
+      // Only rows already authorized by the thread controller. Conditional update preserves the first read.
+      markMessageRead: (id, readAt) => strapi.db.query('api::atelier-message.atelier-message' as any).updateMany({
+        where: { id, read_at: { $null: true } }, data: { read_at: readAt },
+      }),
     }),
     ...createProfessionalReader({
       documents: requests,

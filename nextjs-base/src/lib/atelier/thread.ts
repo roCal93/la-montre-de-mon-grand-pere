@@ -6,6 +6,7 @@ export type ThreadEntry = {
   body: string
   createdAt: string
   decision?: string
+  unread?: boolean
 }
 export type ThreadPage = {
   messages: ThreadEntry[]
@@ -22,4 +23,12 @@ export function mergeThreadEntries(current: ThreadEntry[], incoming: ThreadEntry
 
 export function messageAttempt(previous: { body: string; id: string } | null, body: string, newId: () => string) {
   return previous?.body === body ? previous : { body, id: newId() }
+}
+
+export type UnreadSummary = { total: number; byRequest: Record<string, number> }
+
+// Only incoming, actually loaded messages are candidates. System decisions are not messages.
+export function unreadMessageIds(entries: ThreadEntry[]) {
+  return [...new Set(entries.filter(entry => entry.kind === 'message' && !entry.mine && entry.unread === true &&
+    /^[A-Za-z0-9]{24}$/.test(entry.id)).map(entry => entry.id))]
 }

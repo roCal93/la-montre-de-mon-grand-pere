@@ -3,7 +3,8 @@ import { EspaceClientSidebar } from '@/components/espace-client/EspaceClientSide
 import { Layout } from '@/components/layout'
 import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { isAdminUser } from '@/lib/is-admin-user'
-import { isAtelierProfessionalPreview } from '@/lib/atelier/preview'
+import { AtelierUnreadProvider } from '@/components/espace-client/AtelierUnread'
+import { isAtelierPreviewEnabled, isAtelierTestAccount, isAtelierProfessionalPreview } from '@/lib/atelier/preview'
 import type { Metadata } from 'next'
 
 async function safeAuth() {
@@ -41,6 +42,8 @@ export default async function EspaceClientLayout({ children, params }: Props) {
   }
 
   return (
+    <AtelierUnreadProvider key={displayEmail} enabled={!!strapiUser && isAtelierPreviewEnabled(process.env) &&
+      (isAtelierTestAccount(strapiUser.email) || isAtelierProfessionalPreview(process.env, strapiUser.email))}>
     <div className="flex min-h-screen bg-white dark:bg-neutral-950">
       <EspaceClientSidebar
         locale={locale}
@@ -60,5 +63,6 @@ export default async function EspaceClientLayout({ children, params }: Props) {
         {children}
       </main>
     </div>
+    </AtelierUnreadProvider>
   )
 }

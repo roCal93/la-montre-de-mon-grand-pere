@@ -32,11 +32,24 @@ function setup(options: { user?: any; rows?: any[]; seed?: any[]; race?: boolean
     },
     async findMessages(query) {
       calls.push({ op: 'messages', query })
-      const requestId = query.filters.request.documentId.$eq
-      const customerId = query.filters.customer.id.$eq
-      const before = query.filters.id?.$lt ?? Infinity
-      return messages.filter(m => m.requestId === requestId && m.customer.id === customerId && m.id < before)
-        .sort((a, b) => b.id - a.id).slice(0, query.limit)
+      const filters = query.filters
+      const requestId = filters.request.documentId?.$eq
+      const customerId = filters.customer.id?.$eq
+      const before = filters.id?.$lt ?? Infinity
+      const after = filters.id?.$gt ?? 0
+      return messages.filter(m => (!requestId || m.requestId === requestId) &&
+        (!customerId || m.customer.id === customerId) && m.id < before && m.id > after &&
+        (!filters.author_kind || m.author_kind === filters.author_kind.$eq) &&
+        (!filters.read_at || !m.read_at) &&
+        (!filters.documentId || filters.documentId.$in.includes(m.documentId)))
+        .sort((a, b) => query.sort === 'id:asc' ? a.id - b.id : b.id - a.id).slice(0, query.limit)
+        .map(m => ({ ...m, request: rows.find(row => row.documentId === m.requestId),
+          customer: { ...m.customer, email: users.find(user => user.id === m.customer.id)?.email } }))
+    },
+    async markMessageRead(id, readAt) {
+      calls.push({ op: 'mark', id, readAt })
+      const row = messages.find(m => m.id === id && !m.read_at)
+      if (row) row.read_at = readAt
     },
     async findEvents(query) {
       calls.push({ op: 'events', query })
@@ -50,7 +63,7 @@ function setup(options: { user?: any; rows?: any[]; seed?: any[]; race?: boolean
     },
     async createMessage(data) {
       calls.push({ op: 'create', data })
-      const entry = { ...data, id: messages.length + 1, documentId: 'message-' + (messages.length + 1),
+      const entry = { ...data, id: messages.length + 1, documentId: String(messages.length + 1).padStart(24, '0'),
         requestId: data.request.connect[0].documentId, author: { id: data.author }, customer: { id: data.customer }, createdAt: '2026-12-29T08:01:00Z' }
       messages.push(entry)
       if (options.race) throw new Error('duplicate request won the unique key')
@@ -229,4 +242,91 @@ test('same request thread persists after acceptance and remains available for fo
     assert.equal(messages[0].requestId, A)
     assert.equal((await controller.readThread(ctx({ userId: 3 })))?.data.messages.length, 1)
   }
+})
+
+test('unread counts are incoming only, scoped to customer or professional and never include decision events', async () => {
+  const { controller, ctx } = setup()
+  await controller.sendMessage(ctx({ userId: 3 }))
+  await controller.sendMessage(ctx({ userId: 1 }))
+  await controller.sendMessage(ctx({ userId: 3, requestId: B }))
+  const a = await controller.unreadSummary(ctx())
+  assert.equal(a?.data.total, 1)
+  assert.deepEqual({ ...a?.data.byRequest }, { [A]: 1 })
+  const b = await controller.unreadSummary(ctx({ userId: 2 }))
+  assert.equal(b?.data.total, 1)
+  assert.deepEqual({ ...b?.data.byRequest }, { [B]: 1 })
+  const staff = await controller.unreadSummary(ctx({ userId: 3 }))
+  assert.deepEqual({ ...staff?.data.byRequest }, { [A]: 1 })
+})
+
+test('GET never marks read; acknowledge only supplied received ids, survives repeated reads and concurrent arrivals', async () => {
+  const { controller, ctx, messages, calls } = setup()
+  await controller.sendMessage(ctx({ userId: 3 }))
+  await controller.sendMessage(ctx({ userId: 1 }))
+  const page = await controller.readThread(ctx())
+  assert.equal(page?.data.messages.find(m => !m.mine)?.unread, true)
+  assert.equal(page?.data.messages.find(m => m.mine)?.unread, false)
+  assert.ok(!calls.some(call => call.op === 'mark'))
+  const firstId = messages[0].documentId
+  await controller.sendMessage(ctx({ userId: 3, body: { body: 'nouveau', submissionId: '12345678-1234-4234-8234-123456789abd' } }))
+  const result = await controller.markThreadRead(ctx({ body: { ids: [firstId, messages[1].documentId] } }))
+  assert.deepEqual(result?.data.readIds, [firstId])
+  const timestamp = messages[0].read_at
+  assert.ok(timestamp)
+  assert.equal(messages[1].read_at, undefined)
+  assert.equal(messages[2].read_at, undefined)
+  await controller.markThreadRead(ctx({ body: { ids: [firstId] } }))
+  assert.equal(messages[0].read_at, timestamp)
+  assert.equal(calls.filter(call => call.op === 'mark').length, 1)
+  assert.equal((await controller.unreadSummary(ctx()))?.data.total, 1)
+  const staff = await controller.markThreadRead(ctx({ userId: 3, body: { ids: [messages[1].documentId] } }))
+  assert.deepEqual(staff?.data.readIds, [messages[1].documentId])
+  assert.equal((await controller.unreadSummary(ctx({ userId: 3 })))?.data.total, 0)
+})
+
+test('read acknowledgement rejects cross-account access, forged input and ids from other conversations', async () => {
+  const { controller, ctx, messages } = setup()
+  await controller.sendMessage(ctx({ userId: 3 }))
+  await controller.sendMessage(ctx({ userId: 3, requestId: B }))
+  const denied = ctx({ userId: 2, body: { ids: [messages[0].documentId] } })
+  await controller.markThreadRead(denied)
+  assert.equal(denied.status, 404)
+  const otherId = await controller.markThreadRead(ctx({ body: { ids: [messages[1].documentId] } }))
+  assert.deepEqual(otherId?.data.readIds, [])
+  for (const body of [{ ids: [] }, { ids: ['invalid'] }, { ids: Array(31).fill(messages[0].documentId) },
+      { ids: [messages[0].documentId], customer: 2 }, { ids: [messages[0].documentId, messages[0].documentId] }]) {
+    const c = ctx({ body }); await controller.markThreadRead(c); assert.equal(c.status, 400)
+  }
+  assert.ok(messages.every(m => !m.read_at))
+})
+
+test('summary excludes inconsistent ownership, non-test data and unauthorized access even if returned by storage', async () => {
+  const { controller, ctx } = setup({ rows: [requestA, { ...requestB, customer_watch: { customer: { id: 1 } } }],
+    seed: [
+      { id: 1, documentId: '1'.padStart(24, '0'), requestId: A, customer: { id: 2 }, author_kind: 'customer', author: { id: 2 } },
+      { id: 2, documentId: '2'.padStart(24, '0'), requestId: B, customer: { id: 2 }, author_kind: 'customer', author: { id: 2 } },
+    ] })
+  const staff = ctx({ userId: 3 })
+  assert.equal((await controller.unreadSummary(staff))?.data.total, 0)
+  const api = ctx({ userId: 3, strategy: 'api-token' })
+  await controller.unreadSummary(api)
+  assert.equal(api.status, 401)
+  process.env.RAILWAY_ENVIRONMENT_NAME = 'production'
+  const prod = ctx()
+  await controller.unreadSummary(prod)
+  assert.equal(prod.status, 404)
+  await controller.markThreadRead(prod)
+  assert.equal(prod.status, 404)
+})
+
+test('summary pagination counts all unread messages across batches without returning message content', async () => {
+  const seed = Array.from({ length: 205 }, (_, i) => ({
+    id: i+1, documentId: String(i+1).padStart(24, '0'), requestId: A, customer: { id: 1 },
+    author_kind: 'professional', author: { id: 3 }, body: 'private',
+  }))
+  const { controller, ctx } = setup({ seed })
+  const result = await controller.unreadSummary(ctx())
+  assert.equal(result?.data.total, 205)
+  assert.deepEqual({ ...result?.data.byRequest }, { [A]: 205 })
+  assert.equal(JSON.stringify(result).includes('private'), false)
 })

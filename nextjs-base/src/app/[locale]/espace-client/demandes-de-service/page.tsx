@@ -2,6 +2,7 @@ import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { redirect } from 'next/navigation'
 import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import Link from 'next/link'
+import { AtelierUnreadBadge } from '@/components/espace-client/AtelierUnread'
 import { REQUEST_STATUS_COLORS, REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
 import { isAtelierPreviewEnabled, isAtelierTestAccount } from '@/lib/atelier/preview'
 
@@ -163,10 +164,13 @@ export default async function DemandesDeServicePage({
                 )}
                 {atelierPreview && req.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les conditions de prise en charge et les instructions avant tout envoi.</p>}
                 {atelierPreview && req.customer_watch && (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <AtelierUnreadBadge requestId={req.documentId} />
                   <Link href={`/${locale}/espace-client/demandes-de-service/${req.documentId}`}
-                    className="mt-4 inline-flex border border-neutral-400 px-3 py-2 text-sm hover:border-black dark:border-neutral-600">
+                    className="inline-flex border border-neutral-400 px-3 py-2 text-sm hover:border-black dark:border-neutral-600">
                     Voir la demande et les messages
                   </Link>
+                  </div>
                 )}
               </li>
             )

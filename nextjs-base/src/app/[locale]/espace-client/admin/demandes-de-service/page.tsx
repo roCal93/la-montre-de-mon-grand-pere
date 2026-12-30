@@ -3,6 +3,7 @@ import { isAdminUser } from '@/lib/is-admin-user'
 import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { AtelierUnreadBadge } from '@/components/espace-client/AtelierUnread'
 import { isAtelierProfessionalPreview } from '@/lib/atelier/preview'
 import { privateWatchLabel, type PrivateWatch } from '@/lib/atelier/request'
 import type { ReviewState } from '@/lib/atelier/review'
@@ -236,6 +237,7 @@ export default async function AdminDemandesDeServicePage({
                     >
                       {(professional ? REQUEST_STATUS_LABELS : STATUS_LABELS)[displayStatus] ?? displayStatus}
                     </span>
+                    {professional && request.customer_watch && <AtelierUnreadBadge requestId={request.documentId} />}
                     <Link
                       href={`/${locale}/espace-client/admin/demandes-de-service/${request.documentId}`}
                       className="inline-flex items-center border border-neutral-400 px-3 py-2 font-[family-name:var(--font-geist-mono)] text-[11px] uppercase tracking-[0.08em] text-neutral-700 transition-colors hover:border-black hover:text-black dark:border-neutral-600 dark:text-neutral-300 dark:hover:border-neutral-300 dark:hover:text-white"
