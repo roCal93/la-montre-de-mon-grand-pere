@@ -8,6 +8,7 @@ import { factories } from '@strapi/strapi'
 import { isRecord, parseSubmission, REQUEST_STATUSES, watchLabel } from '../utils/submission'
 
 import { createProfessionalReader } from '../utils/professional-reader'
+import { createThreadController } from '../utils/thread'
 
 type UID = 'api::service-request.service-request'
 const MODEL_UID: UID = 'api::service-request.service-request'
@@ -87,7 +88,23 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
   const watches = () => strapi.documents(WATCH_UID as any) as any
   const legacyWatches = () => strapi.documents(LEGACY_WATCH_UID) as any
 
+  const findUser = (id: number) => strapi.db.query('plugin::users-permissions.user').findOne({
+    where: { id },
+    select: ['id', 'email', 'blocked', 'confirmed'],
+    populate: { role: { select: ['name'] } },
+  })
+  const messages = () => strapi.documents('api::atelier-message.atelier-message' as any) as any
+  const events = () => strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any
+
   return {
+    ...createThreadController({
+      findUser,
+      findRequest: (query) => requests().findFirst(query),
+      findMessages: (query) => messages().findMany(query),
+      findMessage: (query) => messages().findFirst(query),
+      createMessage: (data) => messages().create({ data, populate: { author: { fields: ['id'] }, customer: { fields: ['id'] } } }),
+      findEvents: (query) => events().findMany(query),
+    }),
     ...createProfessionalReader({
       documents: requests,
       statuses: REQUEST_STATUSES,
@@ -101,11 +118,7 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
         findEvents: (query) => (strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any).findMany(query),
         findIntervention: (query) => (strapi.documents('api::atelier-intervention.atelier-intervention' as any) as any).findFirst(query),
       },
-      findUser: (id) => strapi.db.query('plugin::users-permissions.user').findOne({
-        where: { id },
-        select: ['id', 'email', 'blocked', 'confirmed'],
-        populate: { role: { select: ['name'] } },
-      }),
+      findUser,
     }),
     async find(ctx) {
       const user = ctx.state.user as User | null

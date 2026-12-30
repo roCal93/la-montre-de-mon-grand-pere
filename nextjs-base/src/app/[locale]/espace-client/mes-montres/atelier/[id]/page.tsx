@@ -95,6 +95,8 @@ export default async function AtelierWatchPage({ params }: { params: Promise<{ l
                   </div>
                 )}
                 {request.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les instructions de l’atelier avant tout envoi.</p>}
+                <Link href={`/${locale}/espace-client/demandes-de-service/${request.documentId}`}
+                  className="mt-3 inline-block text-sm underline">Voir la demande et les messages</Link>
               </li>
             ))}
           </ol>

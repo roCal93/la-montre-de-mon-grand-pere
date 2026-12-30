@@ -16,6 +16,7 @@ interface ServiceRequest {
   status: string
   createdAt: string
   admin_response?: string
+  customer_watch?: { documentId: string } | null
   review_status?: string | null
   review_response?: string | null
 }
@@ -161,6 +162,12 @@ export default async function DemandesDeServicePage({
                   </div>
                 )}
                 {atelierPreview && req.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les conditions de prise en charge et les instructions avant tout envoi.</p>}
+                {atelierPreview && req.customer_watch && (
+                  <Link href={`/${locale}/espace-client/demandes-de-service/${req.documentId}`}
+                    className="mt-4 inline-flex border border-neutral-400 px-3 py-2 text-sm hover:border-black dark:border-neutral-600">
+                    Voir la demande et les messages
+                  </Link>
+                )}
               </li>
             )
           })}

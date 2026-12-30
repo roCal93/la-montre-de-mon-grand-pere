@@ -8,6 +8,7 @@ import { isDocumentId, privateWatchLabel, type PrivateWatch } from '@/lib/atelie
 import { REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
 import type { ReviewState, ReviewEvent, InterventionSummary } from '@/lib/atelier/review'
 import { AtelierReviewForm } from './AtelierReviewForm'
+import { AtelierThread } from '@/components/espace-client/AtelierThread'
 import { ServiceRequestAdminForm } from './ServiceRequestAdminForm'
 
 interface ServiceRequestAdmin {
@@ -197,6 +198,7 @@ export default async function AdminDemandeDeServiceDetailPage({
           }}
         />}
       </div>
+      {professional && request.customer_watch && <AtelierThread key={`${id}:${request.review?.version ?? 0}`} requestId={id} professional />}
     </div>
   )
 }
