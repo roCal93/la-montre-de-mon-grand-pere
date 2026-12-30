@@ -13,7 +13,7 @@ export default async function AtelierRequestDetailPage({ params }: { params: Pro
   const { locale, id } = await params
   if (!isAtelierPreviewEnabled(process.env) || !isDocumentId(id)) notFound()
   const user = await getCurrentStrapiUser()
-  if (!user) redirect(`/${locale}/espace-client/connexion`)
+  if (!user) redirect(`/${locale}/espace-client/connexion?from=${encodeURIComponent(`/${locale}/espace-client/demandes-de-service/${id}`)}`)
   if (!isAtelierTestAccount(user.email)) notFound()
 
   const result = await strapiAuthGet<{ data: RequestDetail }>(`/service-requests/${id}`, 0)

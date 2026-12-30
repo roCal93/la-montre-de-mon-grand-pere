@@ -59,7 +59,10 @@ export default async function AdminDemandeDeServiceDetailPage({
   const { locale, id } = await params
   const strapiUser = await getCurrentStrapiUser()
 
-  if (!strapiUser) redirect(`/${locale}/espace-client/connexion`)
+  if (!strapiUser) {
+    const from = isDocumentId(id) ? `/${locale}/espace-client/admin/demandes-de-service/${id}` : ''
+    redirect(`/${locale}/espace-client/connexion${from ? `?from=${encodeURIComponent(from)}` : ''}`)
+  }
   const professional = isAtelierProfessionalPreview(process.env, strapiUser.email)
   if (!professional && !isAdminUser(strapiUser)) notFound()
   if (professional && !isDocumentId(id)) notFound()

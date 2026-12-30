@@ -9,6 +9,7 @@ import { isRecord, parseSubmission, REQUEST_STATUSES, watchLabel } from '../util
 
 import { createProfessionalReader } from '../utils/professional-reader'
 import { createThreadController } from '../utils/thread'
+import { persistMessageAndNotification } from '../../atelier-notification/utils/outbox'
 
 type UID = 'api::service-request.service-request'
 const MODEL_UID: UID = 'api::service-request.service-request'
@@ -102,7 +103,13 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       findRequest: (query) => requests().findFirst(query),
       findMessages: (query) => messages().findMany(query),
       findMessage: (query) => messages().findFirst(query),
-      createMessage: (data) => messages().create({ data, populate: { author: { fields: ['id'] }, customer: { fields: ['id'] } } }),
+      createMessage: (data, target) => persistMessageAndNotification({
+        transaction: async <T>(work: () => Promise<T>): Promise<T> => {
+          return await strapi.db.transaction(async () => await work())
+        },
+        createMessage: () => messages().create({ data, populate: { author: { fields: ['id'] }, customer: { fields: ['id'] } } }),
+        createNotification: (event) => (strapi.documents('api::atelier-notification.atelier-notification' as any) as any).create({ data: event }),
+      }, target, process.env),
       findEvents: (query) => events().findMany(query),
       // Only rows already authorized by the thread controller. Conditional update preserves the first read.
       markMessageRead: (id, readAt) => strapi.db.query('api::atelier-message.atelier-message' as any).updateMany({

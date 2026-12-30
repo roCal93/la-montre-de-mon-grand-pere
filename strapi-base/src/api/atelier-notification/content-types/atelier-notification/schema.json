@@ -1,0 +1,123 @@
+{
+  "kind": "collectionType",
+  "collectionName": "atelier_notifications",
+  "info": {
+    "singularName": "atelier-notification",
+    "pluralName": "atelier-notifications",
+    "displayName": "Notification Atelier",
+    "description": "File d’envoi privée des notifications de messagerie Atelier."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "event_key": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "private": true,
+      "maxLength": 100
+    },
+    "message_document_id": {
+      "type": "string",
+      "required": true,
+      "private": true,
+      "maxLength": 24
+    },
+    "request_document_id": {
+      "type": "string",
+      "required": true,
+      "private": true,
+      "maxLength": 24
+    },
+    "recipient_kind": {
+      "type": "enumeration",
+      "enum": [
+        "customer",
+        "professional"
+      ],
+      "required": true
+    },
+    "recipient_email": {
+      "type": "email",
+      "required": true,
+      "private": true
+    },
+    "subject": {
+      "type": "string",
+      "required": true,
+      "maxLength": 150
+    },
+    "target_path": {
+      "type": "string",
+      "required": true,
+      "maxLength": 250
+    },
+    "delivery_mode": {
+      "type": "enumeration",
+      "enum": [
+        "simulate",
+        "test"
+      ],
+      "required": true
+    },
+    "delivery_status": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "processing",
+        "retry",
+        "simulated",
+        "sent",
+        "failed"
+      ],
+      "required": true,
+      "default": "pending"
+    },
+    "attempts": {
+      "type": "integer",
+      "required": true,
+      "default": 0,
+      "min": 0
+    },
+    "next_attempt_at": {
+      "type": "datetime",
+      "required": true
+    },
+    "first_attempt_at": {
+      "type": "datetime",
+      "private": true
+    },
+    "lease_token": {
+      "type": "string",
+      "private": true
+    },
+    "lease_until": {
+      "type": "datetime",
+      "private": true
+    },
+    "test_to": {
+      "type": "email",
+      "private": true
+    },
+    "test_from": {
+      "type": "string",
+      "private": true
+    },
+    "key_fingerprint": {
+      "type": "string",
+      "private": true
+    },
+    "provider_id": {
+      "type": "string",
+      "private": true
+    },
+    "last_error": {
+      "type": "string"
+    },
+    "processed_at": {
+      "type": "datetime"
+    }
+  }
+}

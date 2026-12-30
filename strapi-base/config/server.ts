@@ -1,3 +1,5 @@
+import cronTasks from './cron-tasks'
+
 export default ({ env }) => {
   const nodeEnv = env('NODE_ENV', 'development')
   const isProd = nodeEnv === 'production'
@@ -12,6 +14,10 @@ export default ({ env }) => {
     host: env('HOST', '0.0.0.0'),
     port: env.int('PORT', 1337),
     url: env('STRAPI_URL', 'http://localhost:1337'),
+    cron: {
+      enabled: env('RAILWAY_ENVIRONMENT_NAME') === 'staging' && env.bool('ATELIER_REQUESTS_ENABLED', false),
+      tasks: cronTasks,
+    },
     transfer: {
       remote: {
         enabled: remoteTransferEnabled,

@@ -1,4 +1,5 @@
 /** Private Atelier conversation, keyed by the stable service request. */
+import type { NotificationTarget } from '../../atelier-notification/utils/outbox'
 const TEST_CUSTOMERS = ['atelier-a@example.invalid', 'atelier-b@example.invalid']
 const TEST_PRO = 'atelier-pro@example.invalid'
 const PAGE_SIZE = 30
@@ -10,7 +11,7 @@ type Dependencies = {
   findRequest: (query: any) => Promise<any>
   findMessages: (query: any) => Promise<any[]>
   findMessage: (query: any) => Promise<any>
-  createMessage: (data: any) => Promise<any>
+  createMessage: (data: any, target: NotificationTarget) => Promise<any>
   findEvents: (query: any) => Promise<any[]>
   markMessageRead: (id: number, readAt: string) => Promise<unknown>
 }
@@ -102,7 +103,7 @@ export function createThreadController(deps: Dependencies) {
       ctx.notFound('Demande introuvable')
       return null
     }
-    return { id, customerId: customer.id as number, participant }
+    return { id, customerId: customer.id as number, customerEmail: customer.email as string, participant }
   }
 
   const scope = (thread: { id: string; customerId: number }) => ({
@@ -249,6 +250,10 @@ export function createThreadController(deps: Dependencies) {
         const entry = await deps.createMessage({
           request: { connect: [{ documentId: thread.id }] }, customer: thread.customerId,
           author: participant.id, author_kind: participant.kind, body: input.body, submission_key: key,
+        }, {
+          requestId: thread.id,
+          recipientKind: participant.kind === 'customer' ? 'professional' : 'customer',
+          recipientEmail: participant.kind === 'customer' ? TEST_PRO : thread.customerEmail,
         })
         ctx.status = 201
         return { data: messageDto(entry, participant), replayed: false }

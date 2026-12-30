@@ -61,8 +61,8 @@ function setup(options: { user?: any; rows?: any[]; seed?: any[]; race?: boolean
       return messages.find(m => m.submission_key === submission_key.$eq &&
         m.author.id === author.id.$eq && m.requestId === request.documentId.$eq && m.customer.id === customer.id.$eq)
     },
-    async createMessage(data) {
-      calls.push({ op: 'create', data })
+    async createMessage(data, target) {
+      calls.push({ op: 'create', data, target })
       const entry = { ...data, id: messages.length + 1, documentId: String(messages.length + 1).padStart(24, '0'),
         requestId: data.request.connect[0].documentId, author: { id: data.author }, customer: { id: data.customer }, createdAt: '2026-12-29T08:01:00Z' }
       messages.push(entry)
@@ -329,4 +329,17 @@ test('summary pagination counts all unread messages across batches without retur
   assert.equal(result?.data.total, 205)
   assert.deepEqual({ ...result?.data.byRequest }, { [A]: 205 })
   assert.equal(JSON.stringify(result).includes('private'), false)
+})
+
+test('notifications target the other participant only, and a retried submission does not enqueue again', async () => {
+  const { controller, ctx, calls } = setup()
+  await controller.sendMessage(ctx({ userId: 1 }))
+  await controller.sendMessage(ctx({ userId: 1 }))
+  await controller.sendMessage(ctx({ userId: 3 }))
+  const writes = calls.filter(call => call.op === 'create')
+  assert.equal(writes.length, 2)
+  assert.deepEqual(writes.map(call => call.target), [
+    { requestId: A, recipientKind: 'professional', recipientEmail: pro.email },
+    { requestId: A, recipientKind: 'customer', recipientEmail: userA.email },
+  ])
 })

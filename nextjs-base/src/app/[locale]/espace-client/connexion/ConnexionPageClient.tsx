@@ -8,6 +8,8 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { loginWithStrapiSession, sessionMatchesEmail } from '@/lib/customer-login-flow'
+import { resolvePostLoginPath } from '@/lib/customer-login-redirect'
+export { resolvePostLoginPath } from '@/lib/customer-login-redirect'
 
 const schema = z.object({
   email: z.string().email('Email invalide'),
@@ -16,19 +18,6 @@ const schema = z.object({
 
 type FormData = z.infer<typeof schema>
 
-export function resolvePostLoginPath(locale: string, fromParam: string | null) {
-  const dashboardPath = `/${locale}/espace-client/tableau-de-bord`
-  const isSafeFromPath =
-    !!fromParam &&
-    fromParam.startsWith('/') &&
-    !fromParam.startsWith('//') &&
-    !fromParam.includes('://') &&
-    !fromParam.endsWith('/connexion') &&
-    !fromParam.endsWith('/inscription') &&
-    !fromParam.endsWith('/mot-de-passe-oublie')
-
-  return isSafeFromPath ? fromParam : dashboardPath
-}
 
 async function resetSessionCookies() {
   const response = await fetch('/api/auth/reset-session', {
