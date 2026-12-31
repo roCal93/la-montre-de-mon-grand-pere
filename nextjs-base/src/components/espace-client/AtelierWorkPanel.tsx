@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatQuoteDate, INTERVENTION_STATUS_LABELS } from '@/lib/atelier/quote'
 import { AtelierMeasurementForm, MeasurementTable } from './AtelierMeasurementPanel'
-import { PHASES, type Measurements, type Phase } from '@/lib/atelier/measurements'
+import type { Measurements, Phase } from '@/lib/atelier/measurements'
+import { WORK_PHOTO_PHASES } from '@/lib/atelier/photos'
 import { AtelierWorkPhotoForm } from './AtelierWorkPhotoForm'
 
 type Kind = 'operation' | 'part' | 'note' | 'control'
@@ -150,7 +151,7 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
               {entry.detail && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{entry.detail}</p>}
               {entry.measurements && <MeasurementTable value={entry.measurements} />}
               {entry.kind === 'photo' && <div className="mt-3 max-w-md">
-                {entry.photoPhase && <p className="mb-2 text-xs text-neutral-500">{PHASES[entry.photoPhase]}</p>}
+                {entry.photoPhase && <p className="mb-2 text-xs text-neutral-500">{WORK_PHOTO_PHASES[entry.photoPhase]}</p>}
                 <a href={endpoint + '/photos/' + entry.id} target="_blank" rel="noopener noreferrer" className="block border border-neutral-200 p-2 dark:border-neutral-700">
                   {/* Bypass the shared Next Image optimizer for authenticated photos. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}

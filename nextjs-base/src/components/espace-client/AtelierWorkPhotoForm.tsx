@@ -2,7 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { compressPhoto } from '@/lib/atelier/compress-photo'
-import { PHASES, type Phase } from '@/lib/atelier/measurements'
+import type { Phase } from '@/lib/atelier/measurements'
+import { WORK_PHOTO_PHASES } from '@/lib/atelier/photos'
 
 const field = 'w-full min-w-0 border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:focus:border-white'
 const primary = 'border border-black bg-black px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:border-white dark:bg-white dark:text-black'
@@ -46,7 +47,7 @@ export function AtelierWorkPhotoForm({ quality, busy, onSave }: {
         <fieldset disabled={busy || preparing} className="space-y-3">
           <label className="block text-sm">Phase
             <select className={field + ' mt-1'} value={currentPhase} onChange={event => setPhase(event.target.value as Phase)}>
-              {Object.entries(PHASES).filter(([key]) => quality || key !== 'after').map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+              {Object.entries(WORK_PHOTO_PHASES).filter(([key]) => quality || key !== 'after').map(([key, value]) => <option key={key} value={key}>{value}</option>)}
             </select>
           </label>
           <label className="block text-sm">Libellé

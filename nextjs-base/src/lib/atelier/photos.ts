@@ -19,3 +19,6 @@ export function parseRequestPhotos(value: unknown): string[] | null {
   }
   return photos
 }
+
+/** Labels specific to photo documentation; storage phase keys remain unchanged. */
+export const WORK_PHOTO_PHASES = { before: 'Réception', during: 'En travail', after: 'Finie' } as const
