@@ -1,6 +1,9 @@
 import { calculateQuote, createAtelierScope } from './quote-workflow'
 
 const MAX_ENTRIES = 200
+const MAX_WORK_PHOTOS = 16
+const MAX_PHOTO_BYTES = 320 * 1024
+const MAX_STORED_PHOTO_BYTES = 384 * 1024
 const kinds = ['operation', 'part', 'note', 'control'] as const
 const stages = ['in_progress', 'awaiting_part', 'quality_control'] as const
 type Kind = (typeof kinds)[number]
@@ -17,10 +20,13 @@ type WorkCommand = { expectedVersion: number } & (
   | { action: 'record'; kind: Kind; label: string; detail: string; shared: boolean; outcome?: Outcome }
   | { action: 'transition'; next: Stage }
   | { action: 'record_measurement'; measurements: Measurement; shared: boolean }
+  | { action: 'record_photo'; phase: Phase; label: string; detail: string; shared: boolean; photo: string }
 )
 type ScopeDeps = Parameters<typeof createAtelierScope>[0]
 type Dependencies = ScopeDeps & {
   findEntries: (query: any) => Promise<any[]>
+  findPhoto: (query: any) => Promise<any>
+  sanitizePhoto: (photo: string) => Promise<string | null>
   createEntry: (data: any) => Promise<unknown>
   updateIntervention: (id: string, data: any) => Promise<unknown>
   transaction: <T>(work: () => Promise<T>) => Promise<T>
@@ -69,6 +75,13 @@ export function parseMeasurements(raw: unknown): Measurement | null {
     conditions: raw.conditions.trim(), rows }
 }
 
+export function validPhotoInput(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length < 16 || value.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4 ||
+      value.length % 4 !== 0 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(value)) return false
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
+  return value.length / 4 * 3 - padding <= MAX_PHOTO_BYTES
+}
+
 export function parseWorkCommand(raw: unknown): WorkCommand | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const p = raw as Record<string, unknown>
@@ -76,6 +89,12 @@ export function parseWorkCommand(raw: unknown): WorkCommand | null {
   if (p.action === 'transition' && isStage(p.next) &&
       Object.keys(p).every(k => ['action', 'expectedVersion', 'next'].includes(k))) {
     return { action: 'transition', expectedVersion: p.expectedVersion, next: p.next }
+  }
+  if (p.action === 'record_photo' && only(p, ['action', 'expectedVersion', 'phase', 'label', 'detail', 'shared', 'photo']) &&
+      phases.includes(p.phase as Phase) && text(p.label, 1, 150) && text(p.detail, 0, 2000) &&
+      typeof p.shared === 'boolean' && validPhotoInput(p.photo)) {
+    return { action: 'record_photo', expectedVersion: p.expectedVersion, phase: p.phase as Phase,
+      label: p.label.trim(), detail: p.detail.trim(), shared: p.shared, photo: p.photo }
   }
   if (p.action === 'record_measurement' && only(p, ['action', 'expectedVersion', 'measurements', 'shared']) && typeof p.shared === 'boolean') {
     const measurements = parseMeasurements(p.measurements)
@@ -112,7 +131,7 @@ export function createWorkWorkflow(deps: Dependencies) {
     const rows = await deps.findEntries({
       filters: { request: filter(scope.id), intervention: filter(scope.intervention.documentId),
         customer: { id: { $eq: scope.ownerId } }, customer_watch: filter(scope.watchId) },
-      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at', 'measurements'],
+      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at', 'measurements', 'photo_phase'],
       populate: { request: relPop, intervention: relPop, customer: relPop, customer_watch: relPop },
       sort: 'sequence:asc', limit: MAX_ENTRIES + 1,
     })
@@ -120,11 +139,12 @@ export function createWorkWorkflow(deps: Dependencies) {
         rows.some((row, i) => !isId(row.documentId) || row.sequence !== i + 1 ||
           row.request?.documentId !== scope.id || row.intervention?.documentId !== scope.intervention.documentId ||
           row.customer?.id !== scope.ownerId || row.customer_watch?.documentId !== scope.watchId ||
-          (!kinds.includes(row.kind) && row.kind !== 'status' && row.kind !== 'measurement') || typeof row.shared !== 'boolean' ||
+          (!kinds.includes(row.kind) && row.kind !== 'status' && row.kind !== 'measurement' && row.kind !== 'photo') || typeof row.shared !== 'boolean' ||
           (row.kind === 'note' && row.shared) || !text(row.label, 1, 150) ||
           !Number.isFinite(new Date(row.recorded_at).getTime()) ||
           (row.kind === 'control' && !allowedOutcome(row.outcome)) ||
           (row.kind === 'measurement' && !parseMeasurements(row.measurements)) ||
+          (row.kind === 'photo' && !phases.includes(row.photo_phase)) ||
           (row.kind === 'status' && (!isStage(row.previous_status) || !isStage(row.next_status))))) {
       throw new Error('Invalid intervention journal')
     }
@@ -142,6 +162,7 @@ export function createWorkWorkflow(deps: Dependencies) {
         ...(professional ? { shared: row.shared, sequence: row.sequence } : {}),
         ...(row.kind === 'control' ? { outcome: row.outcome } : {}),
         ...(row.kind === 'measurement' ? { measurements: parseMeasurements(row.measurements) } : {}),
+        ...(row.kind === 'photo' ? { photoPhase: row.photo_phase } : {}),
         ...(row.kind === 'status' ? { previousStatus: row.previous_status, nextStatus: row.next_status } : {}),
       })),
     }
@@ -161,6 +182,36 @@ export function createWorkWorkflow(deps: Dependencies) {
       const scope = await findScope(id, participant)
       if (!scope || !await eligible(scope)) return ctx.notFound()
       return { data: project(scope, await entries(scope)) }
+    },
+    async readWorkPhoto(ctx: any) {
+      ctx.set('X-Content-Type-Options', 'nosniff')
+      const participant = await authorize(ctx)
+      if (!participant) return
+      const id = ctx.params?.id
+      const entryId = ctx.params?.entryId
+      if (!isId(id) || !isId(entryId)) return ctx.notFound()
+      const scope = await findScope(id, participant)
+      if (!scope || !await eligible(scope)) return ctx.notFound()
+      const entry = (await entries(scope)).find(row => row.documentId === entryId && row.kind === 'photo')
+      if (!entry || (participant.kind === 'customer' && entry.shared !== true)) return ctx.notFound()
+      const photo = await deps.findPhoto({
+        filters: { documentId: { $eq: entryId }, request: filter(id), intervention: filter(scope.intervention.documentId),
+          customer: { id: { $eq: scope.ownerId } }, customer_watch: filter(scope.watchId), kind: { $eq: 'photo' },
+          ...(participant.kind === 'customer' ? { shared: { $eq: true } } : {}) },
+        fields: ['photo_content', 'kind', 'shared'],
+        populate: { request: relPop, intervention: relPop, customer: relPop, customer_watch: relPop },
+      })
+      if (photo?.documentId !== entryId || photo.kind !== 'photo' || photo.request?.documentId !== id ||
+          photo.intervention?.documentId !== scope.intervention.documentId || photo.customer?.id !== scope.ownerId ||
+          photo.customer_watch?.documentId !== scope.watchId || (participant.kind === 'customer' && photo.shared !== true) ||
+          typeof photo.photo_content !== 'string' || photo.photo_content.length > Math.ceil(MAX_STORED_PHOTO_BYTES / 3) * 4) return ctx.notFound()
+      const body = Buffer.from(photo.photo_content, 'base64')
+      if (body.length < 4 || body.length > MAX_STORED_PHOTO_BYTES || body[0] !== 0xff || body[1] !== 0xd8 ||
+          body.toString('base64') !== photo.photo_content) return ctx.notFound()
+      ctx.set('Content-Type', 'image/jpeg')
+      ctx.set('Content-Disposition', 'inline; filename="atelier-photo.jpg"')
+      ctx.body = body
+      ctx.status = 200
     },
     async commandWork(ctx: any) {
       const participant = await authorize(ctx)
@@ -186,6 +237,13 @@ export function createWorkWorkflow(deps: Dependencies) {
             if (input.kind === 'control' && status !== 'quality_control') return 'conflict' as const
             entry = { kind: input.kind, label: input.label, detail: input.detail, shared: input.shared,
               ...(input.kind === 'control' ? { outcome: input.outcome } : {}) }
+          } else if (input.action === 'record_photo') {
+            if (status === 'awaiting_part' || (input.phase === 'after' && status !== 'quality_control') ||
+                rows.filter(row => row.kind === 'photo').length >= MAX_WORK_PHOTOS) return 'conflict' as const
+            const clean = await deps.sanitizePhoto(input.photo)
+            if (!clean || clean.length > Math.ceil(MAX_STORED_PHOTO_BYTES / 3) * 4) return 'invalid_photo' as const
+            entry = { kind: 'photo', label: input.label, detail: input.detail, shared: input.shared,
+              photo_phase: input.phase, photo_content: clean }
           } else if (input.action === 'record_measurement') {
             if (status === 'awaiting_part' || (input.measurements.phase === 'after' && status !== 'quality_control')) return 'conflict' as const
             entry = { kind: 'measurement', label: measurementLabels[input.measurements.phase], shared: input.shared, measurements: input.measurements }
@@ -203,6 +261,7 @@ export function createWorkWorkflow(deps: Dependencies) {
         })
         if (result === 'missing') return ctx.notFound()
         if (result === 'conflict') return conflict(ctx)
+        if (result === 'invalid_photo') return ctx.badRequest('Photo invalide ou trop volumineuse')
         const scope = await findScope(id, participant)
         if (!scope || !await eligible(scope)) return ctx.notFound()
         return { data: project(scope, await entries(scope)) }

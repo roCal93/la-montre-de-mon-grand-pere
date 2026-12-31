@@ -114,6 +114,8 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       findIntervention: (query) => interventions().findFirst(query),
       findQuotes: (query) => quotes().findMany(query),
       findEntries: (query) => workEntries().findMany(query),
+      findPhoto: (query) => workEntries().findFirst(query),
+      sanitizePhoto: async (photo) => (await sanitizePhotos([photo]))?.[0] ?? null,
       createEntry: (data) => workEntries().create({ data }),
       updateIntervention: (documentId, data) => interventions().update({ documentId, data }),
       transaction: async <T>(work: () => Promise<T>): Promise<T> => {

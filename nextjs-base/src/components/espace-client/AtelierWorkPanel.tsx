@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatQuoteDate, INTERVENTION_STATUS_LABELS } from '@/lib/atelier/quote'
 import { AtelierMeasurementForm, MeasurementTable } from './AtelierMeasurementPanel'
-import type { Measurements } from '@/lib/atelier/measurements'
+import { PHASES, type Measurements, type Phase } from '@/lib/atelier/measurements'
+import { AtelierWorkPhotoForm } from './AtelierWorkPhotoForm'
 
 type Kind = 'operation' | 'part' | 'note' | 'control'
 type Outcome = 'pass' | 'fail' | 'not_performed'
 type Stage = 'in_progress' | 'awaiting_part' | 'quality_control'
-type Entry = { id: string; kind: Kind | 'status' | 'measurement'; label: string; detail: string; recordedAt: string; shared?: boolean; outcome?: Outcome; measurements?: Measurements }
+type Entry = { id: string; kind: Kind | 'status' | 'measurement' | 'photo'; label: string; detail: string; recordedAt: string; shared?: boolean; outcome?: Outcome; measurements?: Measurements; photoPhase?: Phase }
 type Journal = { status: Stage; simulation: true; workVersion?: number; entries: Entry[] }
 const labels: Record<Entry['kind'], string> = {
-  operation: 'Opération effectuée', part: 'Pièce remplacée', note: 'Note interne', control: 'Contrôle qualité', status: 'Progression', measurement: 'Mesures chronométriques',
+  operation: 'Opération effectuée', part: 'Pièce remplacée', note: 'Note interne', control: 'Contrôle qualité', status: 'Progression', measurement: 'Mesures chronométriques', photo: 'Photo des travaux',
 }
 const results: Record<Outcome, string> = { pass: 'Conforme', fail: 'Non conforme', not_performed: 'Non réalisé' }
 const field = 'w-full min-w-0 border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:focus:border-white'
@@ -131,6 +132,9 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
             </form>}
           {!full && data.status !== 'awaiting_part' && <AtelierMeasurementForm quality={data.status === 'quality_control'} busy={busy}
             onSave={(measurements, shared, after) => void submit({ action: 'record_measurement', measurements, shared }, after)} />}
+          {!full && data.status !== 'awaiting_part' && data.entries.filter(entry => entry.kind === 'photo').length < 16 &&
+            <AtelierWorkPhotoForm quality={data.status === 'quality_control'} busy={busy} onSave={(draft, after) => void submit({ action: 'record_photo', ...draft }, after)} />}
+          {data.entries.filter(entry => entry.kind === 'photo').length >= 16 && <p className="mt-3 text-xs text-neutral-500">Limite de 16 photos de test atteinte.</p>}
         </>}
         <div className="mt-5 space-y-3">
           <h4 className="font-semibold">Historique des travaux</h4>
@@ -145,6 +149,15 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
               {entry.outcome && <p className="mt-1 text-sm font-medium">{results[entry.outcome]}</p>}
               {entry.detail && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{entry.detail}</p>}
               {entry.measurements && <MeasurementTable value={entry.measurements} />}
+              {entry.kind === 'photo' && <div className="mt-3 max-w-md">
+                {entry.photoPhase && <p className="mb-2 text-xs text-neutral-500">{PHASES[entry.photoPhase]}</p>}
+                <a href={endpoint + '/photos/' + entry.id} target="_blank" rel="noopener noreferrer" className="block border border-neutral-200 p-2 dark:border-neutral-700">
+                  {/* Bypass the shared Next Image optimizer for authenticated photos. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={endpoint + '/photos/' + entry.id} alt={entry.label} loading="lazy" className="aspect-[4/3] w-full object-contain bg-neutral-50 dark:bg-neutral-800" />
+                  <span className="mt-1 block text-xs text-neutral-500">Agrandir</span>
+                </a>
+              </div>}
             </article>
           ))}
         </div>

@@ -78,7 +78,8 @@
         "note",
         "control",
         "status",
-        "measurement"
+        "measurement",
+        "photo"
       ]
     },
     "label": {
@@ -121,6 +122,19 @@
     },
     "measurements": {
       "type": "json",
+      "private": true
+    },
+    "photo_phase": {
+      "type": "enumeration",
+      "enum": [
+        "before",
+        "during",
+        "after"
+      ],
+      "private": true
+    },
+    "photo_content": {
+      "type": "text",
       "private": true
     }
   }

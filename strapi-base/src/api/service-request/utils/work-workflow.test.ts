@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module'
 const hook = registerHooks({ resolve(specifier, context, next) {
   return next(specifier === './quote-workflow' ? './quote-workflow.ts' : specifier, context)
 } })
-const { createWorkWorkflow, parseWorkCommand, canTransition, parseMeasurements } = await import('./work-workflow.ts')
+const { createWorkWorkflow, parseWorkCommand, canTransition, parseMeasurements, validPhotoInput } = await import('./work-workflow.ts')
 hook.deregister()
 
 const keys = ['ATELIER_REQUESTS_ENABLED', 'RAILWAY_ENVIRONMENT_NAME'] as const
@@ -28,6 +28,8 @@ function fixture(accepted = true) {
     findUser: async id => users.find(user => user.id === id),
     findRequest: async () => request, findIntervention: async () => i,
     findQuotes: async () => [quote], findEntries: async () => rows,
+    findPhoto: async query => rows.find(row => row.documentId === query.filters.documentId.$eq),
+    sanitizePhoto: async value => value === jpeg ? value : null,
     createEntry: async data => {
       if (rows.some(row => row.entry_key === data.entry_key)) throw new Error('unique key')
       rows.push({ ...data, documentId: 'e'.repeat(21) + String(data.sequence).padStart(3, '0'), request, intervention: { documentId: interventionId }, customer: owner, customer_watch: watch })
@@ -54,7 +56,13 @@ function fixture(accepted = true) {
     const result = await workflow.commandWork(context)
     return { status: context.status, data: result && 'data' in result ? result.data : undefined }
   }
-  return { read, command, get rows() { return rows }, quote }
+  async function photo(user: number, entryId: string) {
+    const context: any = ctx(user)
+    context.params.entryId = entryId
+    await workflow.readWorkPhoto(context)
+    return { status: context.status, body: context.body }
+  }
+  return { read, command, photo, get rows() { return rows }, quote }
 }
 const operation = { action: 'record', kind: 'operation', label: 'Nettoyage', detail: 'Nettoyage effectué', shared: true, expectedVersion: 0 }
 const trans = (next: string, version: number) => ({ action: 'transition', next, expectedVersion: version })
@@ -168,4 +176,42 @@ test('malformed stored measurement fails closed', async () => {
   await f.command(3, { action: 'record_measurement', expectedVersion: 0, shared: true, measurements })
   f.rows[0].measurements.conditions = { sensitive: 'invalid' }
   await assert.rejects(() => f.read(1), /Invalid intervention journal/)
+})
+
+// Tiny byte fixture for authorization tests. Real decoding is performed by the existing sharp sanitizer.
+const jpeg = Buffer.from([255,216,255,224,1,2,3,4,5,6,255,217]).toString('base64')
+const photoCommand = { action: 'record_photo', expectedVersion: 0, phase: 'during', label: 'Mouvement', detail: 'Photo de test', shared: false, photo: jpeg }
+test('work photo validates bounded JPEG and rejects caller-supplied storage fields', () => {
+  assert.equal(validPhotoInput(jpeg), true)
+  assert.equal(validPhotoInput('data:image/jpeg;base64,' + jpeg), false)
+  assert.equal(validPhotoInput('/9j/' + 'A'.repeat(500000)), false)
+  assert.equal(parseWorkCommand({ ...photoCommand, photo_content: jpeg }), null)
+  assert.equal(parseWorkCommand({ ...photoCommand, phase: 'unknown' }), null)
+})
+test('unshared work photo cannot be fetched even by the owner; public journal never contains blob', async () => {
+  const f = fixture()
+  assert.equal((await f.command(1, photoCommand)).status, 403)
+  const result = await f.command(3, photoCommand)
+  assert.equal(result.status, 200)
+  const id = result.data?.entries[0].id!
+  assert.equal(result.data?.entries[0].photoPhase, 'during')
+  assert.equal(JSON.stringify(result).includes(jpeg), false)
+  assert.equal((await f.read(1)).data?.entries.length, 0)
+  assert.equal((await f.photo(1, id)).status, 404)
+  assert.equal((await f.photo(2, id)).status, 404)
+  assert.deepEqual((await f.photo(3, id)).body, Buffer.from(jpeg,'base64'))
+  const shared = await f.command(3, { ...photoCommand, expectedVersion: 1, shared: true })
+  const sharedId = shared.data?.entries[1].id!
+  assert.equal((await f.read(1)).data?.entries.length, 1)
+  assert.deepEqual((await f.photo(1, sharedId)).body, Buffer.from(jpeg, 'base64'))
+  assert.equal((await f.photo(2, sharedId)).status, 404)
+  assert.equal(JSON.stringify(await f.read(1)).includes(jpeg), false)
+})
+test('invalid sanitizer result, phase and 16-photo cap do not advance the journal', async () => {
+  const f = fixture()
+  assert.equal((await f.command(3, { ...photoCommand, photo: '/9j/AAAAAAAAAAAA' })).status, 400)
+  assert.equal((await f.command(3, { ...photoCommand, phase: 'after' })).status, 409)
+  for (let n = 0; n < 16; n++) assert.equal((await f.command(3, { ...photoCommand, expectedVersion: n })).status, 200)
+  assert.equal((await f.command(3, { ...photoCommand, expectedVersion: 16 })).status, 409)
+  assert.equal(f.rows.length, 16)
 })

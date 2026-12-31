@@ -8,6 +8,9 @@ import { isDocumentId } from '@/lib/atelier/request'
 
 const expectedVersion = z.number().int().min(0).max(200)
 const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('record_photo'), expectedVersion, phase: z.enum(['before', 'during', 'after']),
+    label: z.string().trim().min(1).max(150), detail: z.string().trim().max(2000), shared: z.boolean(),
+    photo: z.string().min(16).max(Math.ceil(320 * 1024 / 3) * 4).regex(/^\/9j\/[A-Za-z0-9+/]*={0,2}$/) }).strict(),
   z.object({ action: z.literal('record'), expectedVersion, kind: z.enum(['operation', 'part', 'note', 'control']),
     label: z.string().trim().min(1).max(150), detail: z.string().trim().min(1).max(4000), shared: z.boolean(),
     outcome: z.enum(['pass', 'fail', 'not_performed']).optional() }).strict(),
