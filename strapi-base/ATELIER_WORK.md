@@ -1,0 +1,7 @@
+# Suivi des travaux — staging
+
+- Permissions Service-request : readWork pour Authenticated et Atelier ; commandWork uniquement pour Atelier. Ne rien activer pour Public. Les routes exigent aussi les identités de test, un dossier privé possédé et un devis accepté.
+- Ouvrir une demande avec devis accepté. Sous le devis, « Suivi des travaux » : enregistrer une opération, une pièce et une note interne fictives. Les opérations et pièces ne sont visibles du client que si la case de partage est cochée. Les notes ne peuvent jamais être partagées. Le journal est append-only avec séquence et transaction (200 entrées en staging).
+- Attente de pièces : aucune nouvelle opération ni pièce tant que les travaux n'ont pas repris. Après au moins une opération ou pièce, contrôle qualité. Enregistrer un contrôle avec résultat explicite conforme, non conforme ou non réalisé avec observations. Reprendre les travaux si nécessaire.
+- Côté client A/B : seuls les éléments partagés et changements de statut de son propre dossier sont visibles. Vérifier qu'une demande refusée n'a pas le journal. Aucune nouvelle notification pour une simple entrée ou transition ; la messagerie reste inchangée.
+- Ceci est un suivi d'essai : aucun travail, paiement, envoi ni déclaration réelle de conformité. Les photos privées d'intervention, tableaux de mesures numériques, modification du périmètre via devis complémentaire, sélection finale du rapport numérique/PDF, clôture et logistique seront ajoutés par étapes. Les dossiers montre historiques ne sont pas modifiés.

@@ -11,6 +11,7 @@ import { createProfessionalReader } from '../utils/professional-reader'
 import { createThreadController } from '../utils/thread'
 import { persistMessageAndNotification, notificationData } from '../../atelier-notification/utils/outbox'
 import { createQuoteWorkflow } from '../utils/quote-workflow'
+import { createWorkWorkflow } from '../utils/work-workflow'
 import { createPhotoReader, isPhotoCustomer, photoPreviewEnabled } from '../utils/photo-reader'
 import { sanitizePhotos } from '../utils/photo-storage'
 
@@ -104,7 +105,21 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
   const quotes = () => strapi.documents('api::atelier-quote-version.atelier-quote-version' as any) as any
   const quoteEvents = () => strapi.documents('api::atelier-quote-event.atelier-quote-event' as any) as any
 
+  const workEntries = () => strapi.documents('api::atelier-work-entry.atelier-work-entry' as any) as any
+
   return {
+    ...createWorkWorkflow({
+      findUser,
+      findRequest: (query) => requests().findFirst(query),
+      findIntervention: (query) => interventions().findFirst(query),
+      findQuotes: (query) => quotes().findMany(query),
+      findEntries: (query) => workEntries().findMany(query),
+      createEntry: (data) => workEntries().create({ data }),
+      updateIntervention: (documentId, data) => interventions().update({ documentId, data }),
+      transaction: async <T>(work: () => Promise<T>): Promise<T> => {
+        return await strapi.db.transaction(async () => await work())
+      },
+    }),
     ...createQuoteWorkflow({
       findUser,
       findRequest: (query) => requests().findFirst(query),

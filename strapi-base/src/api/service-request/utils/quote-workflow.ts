@@ -100,7 +100,7 @@ const POPULATE = {
   request: relPop, intervention: relPop, customer: { fields: ['id'] }, customer_watch: relPop,
 }
 const QUOTE_FIELDS = ['reference', 'version', 'status', 'currency', 'lines', 'diagnosis', 'total_cents', 'forfait_cents', 'balance_cents', 'sent_at', 'valid_until', 'decided_at', 'decision_note']
-const INTERVENTION_FIELDS = ['reference', 'status', 'request_key', 'workflow_version', 'preview_forfait_cents', 'preview_received_at', 'quote_diagnosis']
+const INTERVENTION_FIELDS = ['reference', 'status', 'request_key', 'workflow_version', 'preview_forfait_cents', 'preview_received_at', 'quote_diagnosis', 'work_version']
 type Scope = { id: string; ownerId: number; ownerEmail: string; watchId: string; intervention: any; participant: Participant }
 
 function sharesScope(row: any, scope: Scope) {
@@ -122,8 +122,7 @@ function quoteDto(row: any, now: Date) {
   }
 }
 
-export function createQuoteWorkflow(deps: Dependencies) {
-  const clock = deps.clock ?? (() => new Date())
+export function createAtelierScope(deps: Pick<Dependencies, 'findUser' | 'findRequest' | 'findIntervention' | 'findQuotes'>) {
   async function authorize(ctx: any): Promise<Participant | null> {
     ctx.set('Cache-Control', 'private, no-store, max-age=0')
     if (process.env.ATELIER_REQUESTS_ENABLED !== 'true' || process.env.RAILWAY_ENVIRONMENT_NAME !== 'staging') {
@@ -174,6 +173,12 @@ export function createQuoteWorkflow(deps: Dependencies) {
     if (rows.length > MAX_VERSIONS || rows.some((row, index) => !sharesScope(row, scope) || !isDocId(row.documentId) || row.version !== rows.length - index || row.reference !== rows[0].reference)) throw new Error('Invalid quote scope')
     return rows
   }
+  return { authorize, findScope, quotes }
+}
+
+export function createQuoteWorkflow(deps: Dependencies) {
+  const clock = deps.clock ?? (() => new Date())
+  const { authorize, findScope, quotes } = createAtelierScope(deps)
   function project(scope: Scope, rows: any[], now: Date) {
     const i = scope.intervention
     return {

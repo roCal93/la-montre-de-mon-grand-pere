@@ -1,0 +1,122 @@
+{
+  "kind": "collectionType",
+  "collectionName": "atelier_work_entries",
+  "info": {
+    "singularName": "atelier-work-entry",
+    "pluralName": "atelier-work-entries",
+    "displayName": "Journal intervention Atelier",
+    "description": "Journal privé et chronologique des opérations et contrôles."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "entry_key": {
+      "type": "string",
+      "private": true,
+      "required": true,
+      "unique": true,
+      "maxLength": 48
+    },
+    "sequence": {
+      "type": "integer",
+      "private": true,
+      "required": true,
+      "min": 1,
+      "max": 200
+    },
+    "request": {
+      "type": "relation",
+      "private": true,
+      "relation": "manyToOne",
+      "target": "api::service-request.service-request",
+      "required": true
+    },
+    "intervention": {
+      "type": "relation",
+      "private": true,
+      "relation": "manyToOne",
+      "target": "api::atelier-intervention.atelier-intervention",
+      "required": true
+    },
+    "customer": {
+      "type": "relation",
+      "private": true,
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true
+    },
+    "customer_watch": {
+      "type": "relation",
+      "private": true,
+      "relation": "manyToOne",
+      "target": "api::customer-watch.customer-watch",
+      "required": true
+    },
+    "actor": {
+      "type": "relation",
+      "private": true,
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true
+    },
+    "kind": {
+      "type": "enumeration",
+      "private": true,
+      "required": true,
+      "enum": [
+        "operation",
+        "part",
+        "note",
+        "control",
+        "status"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "private": true,
+      "required": true,
+      "maxLength": 150
+    },
+    "detail": {
+      "type": "text",
+      "private": true
+    },
+    "shared": {
+      "type": "boolean",
+      "private": true,
+      "required": true,
+      "default": false
+    },
+    "outcome": {
+      "type": "enumeration",
+      "private": true,
+      "enum": [
+        "pass",
+        "fail",
+        "not_performed"
+      ]
+    },
+    "previous_status": {
+      "type": "string",
+      "private": true
+    },
+    "next_status": {
+      "type": "string",
+      "private": true
+    },
+    "recorded_at": {
+      "type": "datetime",
+      "private": true,
+      "required": true
+    }
+  }
+}

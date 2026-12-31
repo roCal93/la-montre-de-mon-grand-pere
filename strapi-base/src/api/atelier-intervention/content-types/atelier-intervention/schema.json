@@ -84,6 +84,12 @@
     "quote_diagnosis": {
       "type": "text",
       "private": true
+    },
+    "work_version": {
+      "type": "integer",
+      "private": true,
+      "min": 0,
+      "default": 0
     }
   }
 }

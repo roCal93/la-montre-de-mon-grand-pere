@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import { test, beforeEach, afterEach } from 'node:test'
+import { registerHooks } from 'node:module'
+// Resolve the extensionless production import when exercising TS directly in Node.
+const hook = registerHooks({ resolve(specifier, context, next) {
+  return next(specifier === './quote-workflow' ? './quote-workflow.ts' : specifier, context)
+} })
+const { createWorkWorkflow, parseWorkCommand, canTransition } = await import('./work-workflow.ts')
+hook.deregister()
+
+const keys = ['ATELIER_REQUESTS_ENABLED', 'RAILWAY_ENVIRONMENT_NAME'] as const
+const old = keys.map(key => process.env[key])
+beforeEach(() => { process.env.ATELIER_REQUESTS_ENABLED = 'true'; process.env.RAILWAY_ENVIRONMENT_NAME = 'staging' })
+afterEach(() => keys.forEach((key, index) => { if (old[index] === undefined) delete process.env[key]; else process.env[key] = old[index] }))
+const requestId = 'r'.repeat(24), watchId = 'w'.repeat(24), interventionId = 'i'.repeat(24)
+function fixture(accepted = true) {
+  const owner = { id: 1, email: 'atelier-a@example.invalid', confirmed: true, blocked: false, role: { name: 'Authenticated' } }
+  const users = [owner, { ...owner, id: 2, email: 'atelier-b@example.invalid' }, { ...owner, id: 3, email: 'atelier-pro@example.invalid', role: { name: 'Atelier' } }]
+  const watch = { documentId: watchId, customer: owner }
+  const request = { documentId: requestId, customer: owner, customer_watch: watch, review_status: 'accepted' }
+  let i: any = { documentId: interventionId, request_key: requestId, request, customer: owner, customer_watch: watch,
+    status: accepted ? 'in_progress' : 'return_pending', preview_received_at: '2026-12-31T12:00:00Z', work_version: 0 }
+  const quote = { documentId: 'q'.repeat(24), reference: 'MGP-D-test', version: 1, status: accepted ? 'accepted' : 'refused',
+    decided_at: '2026-12-31T12:00:00Z', request, intervention: { documentId: interventionId }, customer: owner, customer_watch: watch,
+    lines: [{ category: 'diagnostic', label: 'Diagnostic', quantity: 1, unitCents: 2000 }, { category: 'transport', label: 'Transport', quantity: 1, unitCents: 2000 }], forfait_cents: 4000, total_cents: 4000, balance_cents: 0, currency: 'EUR' }
+  let rows: any[] = []
+  const workflow = createWorkWorkflow({
+    findUser: async id => users.find(user => user.id === id),
+    findRequest: async () => request, findIntervention: async () => i,
+    findQuotes: async () => [quote], findEntries: async () => rows,
+    createEntry: async data => {
+      if (rows.some(row => row.entry_key === data.entry_key)) throw new Error('unique key')
+      rows.push({ ...data, documentId: 'e'.repeat(21) + String(data.sequence).padStart(3, '0'), request, intervention: { documentId: interventionId }, customer: owner, customer_watch: watch })
+    },
+    updateIntervention: async (_id, data) => Object.assign(i, data),
+    transaction: async work => {
+      const prior = structuredClone({ i, rows })
+      try { return await work() } catch (error) { i = prior.i; rows = prior.rows; throw error }
+    },
+    clock: () => new Date('2026-12-31T12:00:00Z'),
+  })
+  function ctx(user: number, body?: any) {
+    return { status: 200, params: { id: requestId }, state: { user: { id: user }, auth: { strategy: { name: 'users-permissions' } } },
+      request: { body }, set() {}, notFound() { this.status = 404 }, badRequest() { this.status = 400 },
+      forbidden() { this.status = 403 }, unauthorized() { this.status = 401 } }
+  }
+  async function read(user: number) {
+    const context = ctx(user)
+    const result = await workflow.readWork(context)
+    return { status: context.status, data: result?.data }
+  }
+  async function command(user: number, body: any) {
+    const context = ctx(user, body)
+    const result = await workflow.commandWork(context)
+    return { status: context.status, data: result && 'data' in result ? result.data : undefined }
+  }
+  return { read, command, get rows() { return rows }, quote }
+}
+const operation = { action: 'record', kind: 'operation', label: 'Nettoyage', detail: 'Nettoyage effectué', shared: true, expectedVersion: 0 }
+const trans = (next: string, version: number) => ({ action: 'transition', next, expectedVersion: version })
+
+test('rejects shared notes, arbitrary fields, non-realized control without explicit result', () => {
+  assert.equal(parseWorkCommand({ ...operation, price: 20 }), null)
+  assert.equal(parseWorkCommand({ ...operation, kind: 'note' }), null)
+  assert.equal(parseWorkCommand({ ...operation, kind: 'control' }), null)
+  assert.equal(parseWorkCommand({ ...operation, kind: 'control', outcome: 'not_performed' })?.action, 'record')
+  assert.equal(parseWorkCommand({ ...operation, outcome: 'pass' }), null)
+  assert.equal(parseWorkCommand(trans('completed', 0)), null)
+})
+test('requires accepted quote and owner; only pro can write', async () => {
+  const f = fixture()
+  assert.equal((await f.read(2)).status, 404)
+  assert.equal((await f.command(1, operation)).status, 403)
+  const refused = fixture(false)
+  assert.equal((await refused.read(1)).status, 404)
+  assert.equal((await refused.command(3, operation)).status, 404)
+  f.quote.status = 'refused'
+  assert.equal((await f.command(3, operation)).status, 404)
+})
+test('private by default, note never disclosed; no client metadata for private rows', async () => {
+  const f = fixture()
+  assert.equal((await f.command(3, operation)).status, 200)
+  assert.equal((await f.command(3, { ...operation, expectedVersion: 1, kind: 'note', shared: false, label: 'Interne', detail: 'Coût fournisseur' })).status, 200)
+  assert.equal((await f.command(3, { ...operation, expectedVersion: 2, shared: false, label: 'Opération non partagée' })).status, 200)
+  const pro = await f.read(3), customer = await f.read(1)
+  assert.equal(pro.data?.entries.length, 3)
+  assert.equal(customer.data?.entries.length, 1)
+  assert.equal(customer.data?.entries[0].label, 'Nettoyage')
+  assert.equal('workVersion' in (customer.data ?? {}), false)
+  assert.equal('sequence' in (customer.data?.entries[0] ?? {}), false)
+  assert.equal(JSON.stringify(customer).includes('Coût fournisseur'), false)
+})
+test('waiting for parts, stale writes and QC transitions are enforced', async () => {
+  const f = fixture()
+  assert.equal((await f.command(3, trans('quality_control', 0))).status, 409)
+  assert.equal((await f.command(3, trans('awaiting_part', 0))).data?.status, 'awaiting_part')
+  assert.equal((await f.command(3, { ...operation, expectedVersion: 1 })).status, 409)
+  assert.equal((await f.command(3, trans('in_progress', 1))).data?.status, 'in_progress')
+  assert.equal((await f.command(3, operation)).status, 409)
+  assert.equal((await f.command(3, { ...operation, expectedVersion: 2 })).status, 200)
+  assert.equal((await f.command(3, trans('quality_control', 3))).data?.status, 'quality_control')
+  assert.equal((await f.command(3, { ...operation, expectedVersion: 4 })).status, 409)
+  const check = await f.command(3, { ...operation, expectedVersion: 4, kind: 'control', outcome: 'not_performed', label: 'Étanchéité', detail: 'Équipement non disponible' })
+  assert.equal(check.data?.entries.at(-1)?.outcome, 'not_performed')
+  assert.equal((await f.command(3, trans('in_progress', 5))).data?.status, 'in_progress')
+  assert.equal(canTransition('quality_control', 'awaiting_part', true), false)
+})
+test('cross-linked data is rejected and production stays closed', async () => {
+  const f = fixture()
+  await f.command(3, operation)
+  f.rows[0].customer = { id: 2 }
+  await assert.rejects(() => f.read(1), /Invalid intervention journal/)
+  process.env.RAILWAY_ENVIRONMENT_NAME = 'production'
+  assert.equal((await f.read(3)).status, 404)
+})

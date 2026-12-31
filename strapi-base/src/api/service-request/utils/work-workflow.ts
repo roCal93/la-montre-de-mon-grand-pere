@@ -1,0 +1,168 @@
+import { calculateQuote, createAtelierScope } from './quote-workflow'
+
+const MAX_ENTRIES = 200
+const kinds = ['operation', 'part', 'note', 'control'] as const
+const stages = ['in_progress', 'awaiting_part', 'quality_control'] as const
+type Kind = (typeof kinds)[number]
+type Stage = (typeof stages)[number]
+type Outcome = 'pass' | 'fail' | 'not_performed'
+type WorkCommand = { expectedVersion: number } & (
+  | { action: 'record'; kind: Kind; label: string; detail: string; shared: boolean; outcome?: Outcome }
+  | { action: 'transition'; next: Stage }
+)
+type ScopeDeps = Parameters<typeof createAtelierScope>[0]
+type Dependencies = ScopeDeps & {
+  findEntries: (query: any) => Promise<any[]>
+  createEntry: (data: any) => Promise<unknown>
+  updateIntervention: (id: string, data: any) => Promise<unknown>
+  transaction: <T>(work: () => Promise<T>) => Promise<T>
+  clock?: () => Date
+}
+const labels: Record<Stage, string> = {
+  in_progress: 'Travaux en cours', awaiting_part: 'En attente de pièces', quality_control: 'Contrôle qualité',
+}
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9]{24}$/.test(v)
+const validInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max
+const text = (v: unknown, min: number, max: number): v is string => typeof v === 'string' && v.trim().length >= min && v.trim().length <= max
+const allowedOutcome = (v: unknown): v is Outcome => v === 'pass' || v === 'fail' || v === 'not_performed'
+const isStage = (v: unknown): v is Stage => stages.includes(v as Stage)
+const link = (documentId: string) => ({ connect: [{ documentId }] })
+const filter = (documentId: string) => ({ documentId: { $eq: documentId } })
+const relPop = { fields: ['id'] }
+
+export function parseWorkCommand(raw: unknown): WorkCommand | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const p = raw as Record<string, unknown>
+  if (!validInt(p.expectedVersion, 0, MAX_ENTRIES)) return null
+  if (p.action === 'transition' && isStage(p.next) &&
+      Object.keys(p).every(k => ['action', 'expectedVersion', 'next'].includes(k))) {
+    return { action: 'transition', expectedVersion: p.expectedVersion, next: p.next }
+  }
+  if (p.action !== 'record' || !kinds.includes(p.kind as Kind) ||
+      !Object.keys(p).every(k => ['action', 'expectedVersion', 'kind', 'label', 'detail', 'shared', 'outcome'].includes(k)) ||
+      !text(p.label, 1, 150) || !text(p.detail, 1, 4000) || typeof p.shared !== 'boolean') return null
+  if (p.kind === 'note' && p.shared) return null
+  if (p.kind === 'control' ? !allowedOutcome(p.outcome) : p.outcome !== undefined) return null
+  return { action: 'record', expectedVersion: p.expectedVersion, kind: p.kind as Kind, label: p.label.trim(),
+    detail: p.detail.trim(), shared: p.shared, ...(p.kind === 'control' ? { outcome: p.outcome as Outcome } : {}) }
+}
+
+export function canTransition(from: string, to: Stage, hasOperation: boolean) {
+  return (from === 'in_progress' && (to === 'awaiting_part' || (to === 'quality_control' && hasOperation))) ||
+    ((from === 'awaiting_part' || from === 'quality_control') && to === 'in_progress')
+}
+
+export function createWorkWorkflow(deps: Dependencies) {
+  const { authorize, findScope, quotes } = createAtelierScope(deps)
+  const clock = deps.clock ?? (() => new Date())
+  type Scope = NonNullable<Awaited<ReturnType<typeof findScope>>>
+
+  async function eligible(scope: Scope) {
+    if (!isStage(scope.intervention.status) || !scope.intervention.preview_received_at) return false
+    const latest = (await quotes(scope))[0]
+    if (!latest || latest.status !== 'accepted' || !latest.decided_at) return false
+    const total = calculateQuote(latest.lines, latest.forfait_cents)
+    return !!total && total.totalCents === latest.total_cents && total.balanceCents === latest.balance_cents && latest.currency === 'EUR'
+  }
+
+  async function entries(scope: Scope) {
+    const rows = await deps.findEntries({
+      filters: { request: filter(scope.id), intervention: filter(scope.intervention.documentId),
+        customer: { id: { $eq: scope.ownerId } }, customer_watch: filter(scope.watchId) },
+      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at'],
+      populate: { request: relPop, intervention: relPop, customer: relPop, customer_watch: relPop },
+      sort: 'sequence:asc', limit: MAX_ENTRIES + 1,
+    })
+    if (rows.length !== (scope.intervention.work_version ?? 0) || rows.length > MAX_ENTRIES ||
+        rows.some((row, i) => !isId(row.documentId) || row.sequence !== i + 1 ||
+          row.request?.documentId !== scope.id || row.intervention?.documentId !== scope.intervention.documentId ||
+          row.customer?.id !== scope.ownerId || row.customer_watch?.documentId !== scope.watchId ||
+          (!kinds.includes(row.kind) && row.kind !== 'status') || typeof row.shared !== 'boolean' ||
+          (row.kind === 'note' && row.shared) || !text(row.label, 1, 150) ||
+          !Number.isFinite(new Date(row.recorded_at).getTime()) ||
+          (row.kind === 'control' && !allowedOutcome(row.outcome)) ||
+          (row.kind === 'status' && (!isStage(row.previous_status) || !isStage(row.next_status))))) {
+      throw new Error('Invalid intervention journal')
+    }
+    return rows
+  }
+
+  function project(scope: Scope, rows: any[]) {
+    const professional = scope.participant.kind === 'professional'
+    return { simulation: true, status: scope.intervention.status,
+      ...(professional ? { workVersion: scope.intervention.work_version ?? 0 } : {}),
+      entries: rows.filter(row => professional || (row.shared === true && row.kind !== 'note')).map(row => ({
+        id: row.documentId, kind: row.kind, label: row.label,
+        detail: row.kind === 'status' ? '' : row.detail ?? '',
+        recordedAt: row.recorded_at,
+        ...(professional ? { shared: row.shared, sequence: row.sequence } : {}),
+        ...(row.kind === 'control' ? { outcome: row.outcome } : {}),
+        ...(row.kind === 'status' ? { previousStatus: row.previous_status, nextStatus: row.next_status } : {}),
+      })),
+    }
+  }
+
+  function conflict(ctx: any) {
+    ctx.status = 409
+    return { error: { message: 'Le dossier a changé ou cette action n’est plus possible. Actualisez.' } }
+  }
+
+  return {
+    async readWork(ctx: any) {
+      const participant = await authorize(ctx)
+      if (!participant) return
+      const id = ctx.params?.id
+      if (!isId(id)) return ctx.notFound()
+      const scope = await findScope(id, participant)
+      if (!scope || !await eligible(scope)) return ctx.notFound()
+      return { data: project(scope, await entries(scope)) }
+    },
+    async commandWork(ctx: any) {
+      const participant = await authorize(ctx)
+      if (!participant) return
+      if (participant.kind !== 'professional') return ctx.forbidden('Action réservée à l’atelier')
+      const id = ctx.params?.id
+      if (!isId(id)) return ctx.notFound()
+      const input = parseWorkCommand(ctx.request?.body)
+      if (!input) return ctx.badRequest('Informations de travail invalides')
+      try {
+        const result = await deps.transaction(async () => {
+          const scope = await findScope(id, participant)
+          if (!scope || !await eligible(scope)) return 'missing' as const
+          const i = scope.intervention
+          const version = i.work_version ?? 0
+          if (!validInt(version, 0, MAX_ENTRIES - 1) || version !== input.expectedVersion) return 'conflict' as const
+          const rows = await entries(scope)
+          const status = i.status as Stage
+          let entry: Record<string, unknown>
+          let next = status
+          if (input.action === 'record') {
+            if ((input.kind === 'operation' || input.kind === 'part') && status !== 'in_progress') return 'conflict' as const
+            if (input.kind === 'control' && status !== 'quality_control') return 'conflict' as const
+            entry = { kind: input.kind, label: input.label, detail: input.detail, shared: input.shared,
+              ...(input.kind === 'control' ? { outcome: input.outcome } : {}) }
+          } else {
+            if (!canTransition(status, input.next, rows.some(row => row.kind === 'operation' || row.kind === 'part'))) return 'conflict' as const
+            next = input.next
+            entry = { kind: 'status', label: labels[next], shared: true, previous_status: status, next_status: next }
+          }
+          // Unique per-intervention sequence is claimed before any state mutation.
+          await deps.createEntry({ ...entry, entry_key: i.documentId + ':' + (version + 1), sequence: version + 1,
+            request: link(id), intervention: link(i.documentId), customer: scope.ownerId, customer_watch: link(scope.watchId),
+            actor: participant.id, recorded_at: clock().toISOString() })
+          await deps.updateIntervention(i.documentId, { status: next, work_version: version + 1 })
+          return 'ok' as const
+        })
+        if (result === 'missing') return ctx.notFound()
+        if (result === 'conflict') return conflict(ctx)
+        const scope = await findScope(id, participant)
+        if (!scope || !await eligible(scope)) return ctx.notFound()
+        return { data: project(scope, await entries(scope)) }
+      } catch (error) {
+        const scope = await findScope(id, participant)
+        if (scope && (scope.intervention.work_version ?? 0) !== input.expectedVersion) return conflict(ctx)
+        throw error
+      }
+    },
+  }
+}

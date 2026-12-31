@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import { AtelierWorkPanel } from './AtelierWorkPanel'
 import {
   centsInput, eurosToCents, formatEuros, formatQuoteDate, INTERVENTION_STATUS_LABELS,
   QUOTE_CATEGORIES, QUOTE_STATUS_LABELS, type Quote, type QuoteCategory, type QuoteLine, type QuoteWorkflow,
@@ -242,6 +243,9 @@ export function AtelierQuotePanel({ requestId, professional = false }: { request
     } finally { working.current = false; setBusy(false) }
   }
 
+  const updateWorkStatus = useCallback((status: string) => {
+    setData(current => current && current.status !== status ? { ...current, status } : current)
+  }, [])
   const latest = data?.quotes[0]
   const canPublish = Boolean(professional && data && data.forfaitCents !== null &&
     (data.status === 'diagnosis' || (data.status === 'awaiting_approval' && latest && ['sent', 'expired'].includes(latest.status))) && data.quotes.length < 20)
@@ -298,6 +302,9 @@ export function AtelierQuotePanel({ requestId, professional = false }: { request
           {canPublish && composing && (
             <QuoteComposer key={latest?.version ?? 0} forfait={data.forfaitCents!} previous={latest} busy={busy} onCancel={() => setComposing(false)}
               onPublish={(lines, validityDays) => void submit({ action: 'publish', lines, validityDays, replacesVersion: latest?.version ?? 0 })} />
+          )}
+          {latest?.status === 'accepted' && ['in_progress', 'awaiting_part', 'quality_control'].includes(data.status) && (
+            <AtelierWorkPanel requestId={requestId} professional={professional} onStatus={updateWorkStatus} />
           )}
           {data.quotes.length > 1 && (
             <div className="mt-6 space-y-2">
