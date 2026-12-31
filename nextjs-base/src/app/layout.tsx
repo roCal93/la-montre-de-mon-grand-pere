@@ -3,10 +3,10 @@ import { Afacad, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 import { cookies, headers } from 'next/headers'
+import { connection } from 'next/server'
 import { defaultLocale } from '@/lib/locales'
 import { isDisableDark } from '@/lib/theme'
 
-// Mark layout dynamic since we read cookies/headers for locale detection
 const afacadSans = Afacad({
   variable: '--font-afacad',
   subsets: ['latin'],
@@ -59,16 +59,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // A nonce belongs to a single request; never serve prerendered HTML
+  // with scripts that lack that request's nonce.
+  await connection()
+
   let locale = defaultLocale
   let cookieConsent: 'accepted' | 'rejected' | undefined
-  let nonce: string | undefined
-
-  // Read the CSP nonce forwarded by middleware via request headers
-  try {
-    nonce = (await headers()).get('x-nonce') ?? undefined
-  } catch {
-    // Not available in static generation context
-  }
+  const nonce = (await headers()).get('x-nonce') ?? undefined
 
   try {
     const cookieStore = await cookies()
@@ -126,7 +123,7 @@ export default async function RootLayout({
         className={`${afacadSans.variable} ${geistMono.variable} antialiased`}
       >
         {/* Structured data for SEO */}
-        <SchemaOrg />
+        <SchemaOrg nonce={nonce} />
         {/* Dev-only protective wrapper to avoid dev tooling throwing on performance.measure */}
         <DevPerfProtector />
         {children}

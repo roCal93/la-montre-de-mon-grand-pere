@@ -1,6 +1,7 @@
 import React from 'react'
 
 type SchemaOrgProps = {
+  nonce?: string
   type?: 'Organization' | 'ProfessionalService' | 'LocalBusiness'
   name?: string
   description?: string
@@ -14,6 +15,7 @@ type SchemaOrgProps = {
 }
 
 export const SchemaOrg = ({
+  nonce,
   type = 'Organization',
   name,
   description,
@@ -59,12 +61,14 @@ export const SchemaOrg = ({
     <>
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{
           __html: JSON.stringify(organizationSchema),
         }}
       />
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
       />
     </>
