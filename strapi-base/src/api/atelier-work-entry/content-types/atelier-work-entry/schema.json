@@ -31,7 +31,7 @@
       "private": true,
       "required": true,
       "min": 1,
-      "max": 200
+      "max": 204
     },
     "request": {
       "type": "relation",
@@ -79,7 +79,11 @@
         "control",
         "status",
         "measurement",
-        "photo"
+        "photo",
+        "report",
+        "balance",
+        "shipment",
+        "delivery"
       ]
     },
     "label": {
@@ -135,6 +139,10 @@
     },
     "photo_content": {
       "type": "text",
+      "private": true
+    },
+    "closing_data": {
+      "type": "json",
       "private": true
     }
   }

@@ -6,12 +6,13 @@ import { AtelierMeasurementForm, MeasurementTable } from './AtelierMeasurementPa
 import type { Measurements, Phase } from '@/lib/atelier/measurements'
 import { WORK_PHOTO_PHASES } from '@/lib/atelier/photos'
 import { AtelierWorkPhotoForm } from './AtelierWorkPhotoForm'
+import { AtelierCompletionPanel, type Completion } from './AtelierCompletionPanel'
 
 type Kind = 'operation' | 'part' | 'note' | 'control'
 type Outcome = 'pass' | 'fail' | 'not_performed'
-type Stage = 'in_progress' | 'awaiting_part' | 'quality_control'
+type Stage = 'in_progress' | 'awaiting_part' | 'quality_control' | 'report_ready' | 'completed'
 type Entry = { id: string; kind: Kind | 'status' | 'measurement' | 'photo'; label: string; detail: string; recordedAt: string; shared?: boolean; outcome?: Outcome; measurements?: Measurements; photoPhase?: Phase }
-type Journal = { status: Stage; simulation: true; workVersion?: number; entries: Entry[] }
+type Journal = { status: Stage; simulation: true; workVersion?: number; canFinalize?: boolean; completion?: Completion | null; entries: Entry[] }
 const labels: Record<Entry['kind'], string> = {
   operation: 'Opération effectuée', part: 'Pièce remplacée', note: 'Note interne', control: 'Contrôle qualité', status: 'Progression', measurement: 'Mesures chronométriques', photo: 'Photo des travaux',
 }
@@ -56,13 +57,13 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
 
   const reset = () => { setLabel(''); setDetail(''); setShared(false); setOutcome('') }
   async function submit(command: Record<string, unknown>, after?: () => void) {
-    if (!data || !professional || data.workVersion === undefined || lock.current || loading) return
+    if (!data || lock.current || loading || (professional ? data.workVersion === undefined || command.action === 'simulate_balance' : command.action !== 'simulate_balance')) return
     lock.current = true
     setBusy(true)
     setError('')
     try {
       const response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...command, expectedVersion: data.workVersion }) })
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...command, expectedVersion: professional ? data.workVersion : 0 }) })
       const payload = await response.json().catch(() => null) as { data?: Journal; error?: string } | null
       if (!response.ok || !payload?.data || !Array.isArray(payload.data.entries)) throw new Error(payload?.error ?? 'Action non confirmée. Actualisez.')
       setData(payload.data)
@@ -88,7 +89,7 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
       {error && <p role="alert" className="mt-3 border border-red-200 p-3 text-sm text-red-700 dark:border-red-900 dark:text-red-300">{error}</p>}
       {data && !loading && <>
         <p className="mt-3 text-sm font-medium">{INTERVENTION_STATUS_LABELS[data.status]}</p>
-        {professional && <>
+        {professional && ['in_progress', 'awaiting_part', 'quality_control'].includes(data.status) && <>
           <p className="mt-2 text-xs text-neutral-500">Journal privé de test. N’enregistrez que des exemples fictifs. Le client voit uniquement les éléments explicitement partagés et les changements d’état.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {data.status === 'in_progress' ? <>
@@ -137,6 +138,8 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
             <AtelierWorkPhotoForm quality={data.status === 'quality_control'} busy={busy} onSave={(draft, after) => void submit({ action: 'record_photo', ...draft }, after)} />}
           {data.entries.filter(entry => entry.kind === 'photo').length >= 16 && <p className="mt-3 text-xs text-neutral-500">Limite de 16 photos de test atteinte.</p>}
         </>}
+        <AtelierCompletionPanel professional={professional} status={data.status} canFinalize={data.canFinalize === true}
+          completion={data.completion ?? null} busy={busy} onAction={command => void submit(command)} />
         <div className="mt-5 space-y-3">
           <h4 className="font-semibold">Historique des travaux</h4>
           {!data.entries.length && <p className="text-sm text-neutral-500">{professional ? 'Aucun élément enregistré.' : 'Aucune opération ou contrôle partagé pour le moment.'}</p>}

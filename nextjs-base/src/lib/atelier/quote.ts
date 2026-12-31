@@ -24,6 +24,7 @@ export const INTERVENTION_STATUS_LABELS: Record<string, string> = {
   opened: 'Prise en charge ouverte', received: 'Réception simulée', diagnosis: 'Diagnostic effectué',
   awaiting_approval: 'Devis en attente de décision', in_progress: 'Travaux en cours (test)', awaiting_part: 'En attente de pièces (test)',
   quality_control: 'Contrôle qualité (test)',
+  report_ready: 'Rapport disponible (test)', completed: 'Intervention clôturée (test)',
   return_pending: 'Devis refusé — retour à organiser',
 }
 export function formatEuros(cents: number): string {

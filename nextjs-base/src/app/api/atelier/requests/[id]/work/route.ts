@@ -6,8 +6,12 @@ import { enforceAuthenticatedMutationOrigin } from '@/lib/public-api-security'
 import { isAtelierPreviewEnabled, isAtelierProfessionalPreview, isAtelierTestAccount } from '@/lib/atelier/preview'
 import { isDocumentId } from '@/lib/atelier/request'
 
-const expectedVersion = z.number().int().min(0).max(200)
+const expectedVersion = z.number().int().min(0).max(204)
 const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('finalize'), expectedVersion, report: z.string().trim().min(3).max(4000), confirmSimulation: z.literal(true) }).strict(),
+  z.object({ action: z.literal('simulate_balance'), expectedVersion: z.literal(0), reportId: z.string().regex(/^[a-zA-Z0-9]{24}$/), confirmSimulation: z.literal(true) }).strict(),
+  z.object({ action: z.literal('simulate_return'), expectedVersion, carrier: z.string().trim().min(1).max(100), tracking: z.string().trim().min(1).max(150), confirmSimulation: z.literal(true) }).strict(),
+  z.object({ action: z.literal('simulate_delivery'), expectedVersion, confirmSimulation: z.literal(true) }).strict(),
   z.object({ action: z.literal('record_photo'), expectedVersion, phase: z.enum(['before', 'during', 'after']),
     label: z.string().trim().min(1).max(150), detail: z.string().trim().max(2000), shared: z.boolean(),
     photo: z.string().min(16).max(Math.ceil(320 * 1024 / 3) * 4).regex(/^\/9j\/[A-Za-z0-9+/]*={0,2}$/) }).strict(),
@@ -44,7 +48,7 @@ async function proxy(req: NextRequest, id: string, write: boolean) {
     if (write) {
       const parsed = command.safeParse(await req.json().catch(() => null))
       if (!parsed.success) return fail('Vérifiez les informations de l’intervention.', 400)
-      if (!professional) return fail('Action non autorisée.', 403)
+      if (professional === (parsed.data.action === 'simulate_balance')) return fail('Action non autorisée.', 403)
       body = JSON.stringify(parsed.data)
     }
     const result = await fetch(`${process.env.NEXT_PUBLIC_STRAPI_URL}/api/atelier/requests/${id}/work`, {

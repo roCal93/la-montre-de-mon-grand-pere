@@ -1,6 +1,9 @@
 import { calculateQuote, createAtelierScope } from './quote-workflow'
 
-const MAX_ENTRIES = 200
+const MAX_WORK_ENTRIES = 200
+const MAX_ENTRIES = MAX_WORK_ENTRIES + 4
+const completionKinds = ['report', 'balance', 'shipment', 'delivery'] as const
+const readableStages = ['in_progress', 'awaiting_part', 'quality_control', 'report_ready', 'completed'] as const
 const MAX_WORK_PHOTOS = 16
 const MAX_PHOTO_BYTES = 320 * 1024
 const MAX_STORED_PHOTO_BYTES = 384 * 1024
@@ -20,6 +23,10 @@ type WorkCommand = { expectedVersion: number } & (
   | { action: 'record'; kind: Kind; label: string; detail: string; shared: boolean; outcome?: Outcome }
   | { action: 'transition'; next: Stage }
   | { action: 'record_measurement'; measurements: Measurement; shared: boolean }
+  | { action: 'finalize'; report: string; confirmSimulation: true }
+  | { action: 'simulate_balance'; reportId: string; confirmSimulation: true }
+  | { action: 'simulate_return'; carrier: string; tracking: string; confirmSimulation: true }
+  | { action: 'simulate_delivery'; confirmSimulation: true }
   | { action: 'record_photo'; phase: Phase; label: string; detail: string; shared: boolean; photo: string }
 )
 type ScopeDeps = Parameters<typeof createAtelierScope>[0]
@@ -86,6 +93,21 @@ export function parseWorkCommand(raw: unknown): WorkCommand | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const p = raw as Record<string, unknown>
   if (!validInt(p.expectedVersion, 0, MAX_ENTRIES)) return null
+  if (p.action === 'finalize' && only(p, ['action', 'expectedVersion', 'report', 'confirmSimulation']) &&
+      p.confirmSimulation === true && text(p.report, 3, 4000)) {
+    return { action: 'finalize', expectedVersion: p.expectedVersion, report: p.report.trim(), confirmSimulation: true }
+  }
+  if (p.action === 'simulate_balance' && only(p, ['action', 'expectedVersion', 'reportId', 'confirmSimulation']) &&
+      p.expectedVersion === 0 && p.confirmSimulation === true && isId(p.reportId)) {
+    return { action: 'simulate_balance', expectedVersion: 0, reportId: p.reportId, confirmSimulation: true }
+  }
+  if (p.action === 'simulate_return' && only(p, ['action', 'expectedVersion', 'carrier', 'tracking', 'confirmSimulation']) &&
+      p.confirmSimulation === true && text(p.carrier, 1, 100) && text(p.tracking, 1, 150)) {
+    return { action: 'simulate_return', expectedVersion: p.expectedVersion, carrier: p.carrier.trim(), tracking: p.tracking.trim(), confirmSimulation: true }
+  }
+  if (p.action === 'simulate_delivery' && only(p, ['action', 'expectedVersion', 'confirmSimulation']) && p.confirmSimulation === true) {
+    return { action: 'simulate_delivery', expectedVersion: p.expectedVersion, confirmSimulation: true }
+  }
   if (p.action === 'transition' && isStage(p.next) &&
       Object.keys(p).every(k => ['action', 'expectedVersion', 'next'].includes(k))) {
     return { action: 'transition', expectedVersion: p.expectedVersion, next: p.next }
@@ -114,24 +136,74 @@ export function canTransition(from: string, to: Stage, hasOperation: boolean) {
     ((from === 'awaiting_part' || from === 'quality_control') && to === 'in_progress')
 }
 
+/** Only checks since the latest entry into QC can validate this iteration.
+ * A failed check must be followed by a passing check of the same label. */
+export function canFinalize(rows: any[]) {
+  let start = -1
+  rows.forEach((row, index) => { if (row.kind === 'status' && row.next_status === 'quality_control') start = index })
+  const latest = new Map<string, Outcome>()
+  const failed = new Set<string>()
+  for (const [index, row] of rows.entries()) {
+    if (row.kind !== 'control') continue
+    const key = row.label.trim().toLowerCase().normalize('NFC')
+    if (index > start) latest.set(key, row.outcome)
+    if (row.outcome === 'fail') failed.add(key)
+    if (row.outcome === 'pass') failed.delete(key)
+  }
+  return start >= 0 && failed.size === 0 && [...latest.values()].includes('pass')
+}
+
+function completion(rows: any[], status: string, quote: any) {
+  const events = rows.filter(row => completionKinds.includes(row.kind))
+  if (isStage(status)) {
+    if (events.length) throw new Error('Invalid completion history')
+    return null
+  }
+  const [report, ...rest] = events
+  const balance = quote.balance_cents as number
+  const balanceEntry = rest.find(row => row.kind === 'balance')
+  const shipment = rest.find(row => row.kind === 'shipment')
+  const delivery = rest.find(row => row.kind === 'delivery')
+  const order = ['report', ...(balanceEntry ? ['balance'] : []), ...(shipment ? ['shipment'] : []), ...(delivery ? ['delivery'] : [])]
+  if (!report || report.kind !== 'report' || events.some((row, i) => row.kind !== order[i] || row.shared !== true) ||
+      events.length !== order.length || !text(report.detail, 3, 4000) ||
+      !object(report.closing_data) || report.closing_data.quoteVersion !== quote.version ||
+      report.closing_data.balanceCents !== balance ||
+      (balanceEntry && (balance <= 0 || !object(balanceEntry.closing_data) || balanceEntry.closing_data.amountCents !== balance)) ||
+      (shipment && (balance > 0 && !balanceEntry || !object(shipment.closing_data) ||
+        !text(shipment.closing_data.carrier, 1, 100) || !text(shipment.closing_data.tracking, 1, 150))) ||
+      (delivery && !shipment) || (status === 'completed') !== Boolean(delivery)) {
+    throw new Error('Invalid completion history')
+  }
+  return {
+    reportId: report.documentId as string, report: report.detail as string, reportAt: report.recorded_at as string,
+    quoteVersion: quote.version as number, balanceCents: balance,
+    balanceStatus: balance === 0 ? 'not_required' : balanceEntry ? 'simulated_paid' : 'pending',
+    paidAt: balanceEntry?.recorded_at ?? null,
+    shipment: shipment ? { carrier: shipment.closing_data.carrier as string, tracking: shipment.closing_data.tracking as string,
+      sentAt: shipment.recorded_at as string, deliveredAt: delivery?.recorded_at ?? null } : null,
+    closedAt: delivery?.recorded_at ?? null,
+  }
+}
+
 export function createWorkWorkflow(deps: Dependencies) {
   const { authorize, findScope, quotes } = createAtelierScope(deps)
   const clock = deps.clock ?? (() => new Date())
   type Scope = NonNullable<Awaited<ReturnType<typeof findScope>>>
 
   async function eligible(scope: Scope) {
-    if (!isStage(scope.intervention.status) || !scope.intervention.preview_received_at) return false
+    if (!readableStages.includes(scope.intervention.status) || !scope.intervention.preview_received_at) return null
     const latest = (await quotes(scope))[0]
-    if (!latest || latest.status !== 'accepted' || !latest.decided_at) return false
+    if (!latest || latest.status !== 'accepted' || !latest.decided_at) return null
     const total = calculateQuote(latest.lines, latest.forfait_cents)
-    return !!total && total.totalCents === latest.total_cents && total.balanceCents === latest.balance_cents && latest.currency === 'EUR'
+    return total && total.totalCents === latest.total_cents && total.balanceCents === latest.balance_cents && latest.currency === 'EUR' ? latest : null
   }
 
   async function entries(scope: Scope) {
     const rows = await deps.findEntries({
       filters: { request: filter(scope.id), intervention: filter(scope.intervention.documentId),
         customer: { id: { $eq: scope.ownerId } }, customer_watch: filter(scope.watchId) },
-      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at', 'measurements', 'photo_phase'],
+      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at', 'measurements', 'photo_phase', 'closing_data'],
       populate: { request: relPop, intervention: relPop, customer: relPop, customer_watch: relPop },
       sort: 'sequence:asc', limit: MAX_ENTRIES + 1,
     })
@@ -139,7 +211,7 @@ export function createWorkWorkflow(deps: Dependencies) {
         rows.some((row, i) => !isId(row.documentId) || row.sequence !== i + 1 ||
           row.request?.documentId !== scope.id || row.intervention?.documentId !== scope.intervention.documentId ||
           row.customer?.id !== scope.ownerId || row.customer_watch?.documentId !== scope.watchId ||
-          (!kinds.includes(row.kind) && row.kind !== 'status' && row.kind !== 'measurement' && row.kind !== 'photo') || typeof row.shared !== 'boolean' ||
+          (!kinds.includes(row.kind) && row.kind !== 'status' && row.kind !== 'measurement' && row.kind !== 'photo' && !completionKinds.includes(row.kind)) || typeof row.shared !== 'boolean' ||
           (row.kind === 'note' && row.shared) || !text(row.label, 1, 150) ||
           !Number.isFinite(new Date(row.recorded_at).getTime()) ||
           (row.kind === 'control' && !allowedOutcome(row.outcome)) ||
@@ -151,11 +223,13 @@ export function createWorkWorkflow(deps: Dependencies) {
     return rows
   }
 
-  function project(scope: Scope, rows: any[]) {
+  function project(scope: Scope, rows: any[], quote: any) {
     const professional = scope.participant.kind === 'professional'
     return { simulation: true, status: scope.intervention.status,
-      ...(professional ? { workVersion: scope.intervention.work_version ?? 0 } : {}),
-      entries: rows.filter(row => professional || (row.shared === true && row.kind !== 'note')).map(row => ({
+      ...(professional ? { workVersion: scope.intervention.work_version ?? 0,
+        canFinalize: scope.intervention.status === 'quality_control' && canFinalize(rows) } : {}),
+      completion: completion(rows, scope.intervention.status, quote),
+      entries: rows.filter(row => !completionKinds.includes(row.kind) && (professional || (row.shared === true && row.kind !== 'note'))).map(row => ({
         id: row.documentId, kind: row.kind, label: row.label,
         detail: row.kind === 'status' ? '' : row.detail ?? '',
         recordedAt: row.recorded_at,
@@ -180,8 +254,9 @@ export function createWorkWorkflow(deps: Dependencies) {
       const id = ctx.params?.id
       if (!isId(id)) return ctx.notFound()
       const scope = await findScope(id, participant)
-      if (!scope || !await eligible(scope)) return ctx.notFound()
-      return { data: project(scope, await entries(scope)) }
+      const quote = scope && await eligible(scope)
+      if (!scope || !quote) return ctx.notFound()
+      return { data: project(scope, await entries(scope), quote) }
     },
     async readWorkPhoto(ctx: any) {
       ctx.set('X-Content-Type-Options', 'nosniff')
@@ -216,23 +291,48 @@ export function createWorkWorkflow(deps: Dependencies) {
     async commandWork(ctx: any) {
       const participant = await authorize(ctx)
       if (!participant) return
-      if (participant.kind !== 'professional') return ctx.forbidden('Action réservée à l’atelier')
       const id = ctx.params?.id
       if (!isId(id)) return ctx.notFound()
       const input = parseWorkCommand(ctx.request?.body)
       if (!input) return ctx.badRequest('Informations de travail invalides')
+      const customerAction = input.action === 'simulate_balance'
+      if ((participant.kind === 'customer') !== customerAction) return ctx.forbidden('Action réservée à l’autre participant')
+      let attemptedVersion: number | undefined
       try {
         const result = await deps.transaction(async () => {
           const scope = await findScope(id, participant)
-          if (!scope || !await eligible(scope)) return 'missing' as const
+          const quote = scope && await eligible(scope)
+          if (!scope || !quote) return 'missing' as const
           const i = scope.intervention
           const version = i.work_version ?? 0
-          if (!validInt(version, 0, MAX_ENTRIES - 1) || version !== input.expectedVersion) return 'conflict' as const
+          if (!validInt(version, 0, MAX_ENTRIES - 1) || (!customerAction && version !== input.expectedVersion)) return 'conflict' as const
+          attemptedVersion = version
           const rows = await entries(scope)
-          const status = i.status as Stage
+          const status = i.status as string
+          const finished = completion(rows, status, quote)
           let entry: Record<string, unknown>
           let next = status
-          if (input.action === 'record') {
+          if (input.action === 'finalize') {
+            if (status !== 'quality_control' || !canFinalize(rows)) return 'conflict' as const
+            next = 'report_ready'
+            entry = { kind: 'report', label: 'Rapport final de test', detail: input.report, shared: true,
+              closing_data: { quoteVersion: quote.version, balanceCents: quote.balance_cents } }
+          } else if (input.action === 'simulate_balance') {
+            if (status !== 'report_ready' || !finished || finished.reportId !== input.reportId ||
+                finished.balanceStatus !== 'pending') return 'conflict' as const
+            entry = { kind: 'balance', label: 'Solde réglé (simulation)', shared: true,
+              closing_data: { amountCents: finished.balanceCents } }
+          } else if (input.action === 'simulate_return') {
+            if (status !== 'report_ready' || !finished || finished.balanceStatus === 'pending' || finished.shipment) return 'conflict' as const
+            entry = { kind: 'shipment', label: 'Retour expédié (simulation)', shared: true,
+              closing_data: { carrier: input.carrier, tracking: input.tracking } }
+          } else if (input.action === 'simulate_delivery') {
+            if (status !== 'report_ready' || !finished?.shipment || finished.closedAt) return 'conflict' as const
+            next = 'completed'
+            entry = { kind: 'delivery', label: 'Livraison et clôture (simulation)', shared: true }
+          } else if (!isStage(status) || version >= MAX_WORK_ENTRIES) {
+            return 'conflict' as const
+          } else if (input.action === 'record') {
             if ((input.kind === 'operation' || input.kind === 'part') && status !== 'in_progress') return 'conflict' as const
             if (input.kind === 'control' && status !== 'quality_control') return 'conflict' as const
             entry = { kind: input.kind, label: input.label, detail: input.detail, shared: input.shared,
@@ -263,11 +363,12 @@ export function createWorkWorkflow(deps: Dependencies) {
         if (result === 'conflict') return conflict(ctx)
         if (result === 'invalid_photo') return ctx.badRequest('Photo invalide ou trop volumineuse')
         const scope = await findScope(id, participant)
-        if (!scope || !await eligible(scope)) return ctx.notFound()
-        return { data: project(scope, await entries(scope)) }
+        const quote = scope && await eligible(scope)
+        if (!scope || !quote) return ctx.notFound()
+        return { data: project(scope, await entries(scope), quote) }
       } catch (error) {
         const scope = await findScope(id, participant)
-        if (scope && (scope.intervention.work_version ?? 0) !== input.expectedVersion) return conflict(ctx)
+        if (scope && attemptedVersion !== undefined && (scope.intervention.work_version ?? 0) !== attemptedVersion) return conflict(ctx)
         throw error
       }
     },

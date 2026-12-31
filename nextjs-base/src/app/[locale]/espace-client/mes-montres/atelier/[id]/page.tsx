@@ -95,7 +95,7 @@ export default async function AtelierWatchPage({ params }: { params: Promise<{ l
                     <p className="mt-1 whitespace-pre-wrap break-words text-sm text-amber-800 dark:text-amber-200">{request.review_response || request.admin_response}</p>
                   </div>
                 )}
-                {request.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les instructions de l’atelier avant tout envoi.</p>}
+                {request.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Consultez la demande pour retrouver le suivi de l’intervention, le rapport et les consignes de l’atelier.</p>}
                 <AtelierPhotoGallery requestId={request.documentId} count={request.atelier_photo_count} />
                 <Link href={`/${locale}/espace-client/demandes-de-service/${request.documentId}`}
                   className="mt-3 inline-block text-sm underline">Voir la demande et les messages</Link>

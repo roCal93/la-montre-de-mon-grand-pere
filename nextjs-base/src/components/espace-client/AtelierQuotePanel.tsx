@@ -303,7 +303,7 @@ export function AtelierQuotePanel({ requestId, professional = false }: { request
             <QuoteComposer key={latest?.version ?? 0} forfait={data.forfaitCents!} previous={latest} busy={busy} onCancel={() => setComposing(false)}
               onPublish={(lines, validityDays) => void submit({ action: 'publish', lines, validityDays, replacesVersion: latest?.version ?? 0 })} />
           )}
-          {latest?.status === 'accepted' && ['in_progress', 'awaiting_part', 'quality_control'].includes(data.status) && (
+          {latest?.status === 'accepted' && ['in_progress', 'awaiting_part', 'quality_control', 'report_ready', 'completed'].includes(data.status) && (
             <AtelierWorkPanel requestId={requestId} professional={professional} onStatus={updateWorkStatus} />
           )}
           {data.quotes.length > 1 && (
