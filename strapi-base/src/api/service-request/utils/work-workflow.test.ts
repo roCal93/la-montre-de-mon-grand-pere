@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module'
 const hook = registerHooks({ resolve(specifier, context, next) {
   return next(specifier === './quote-workflow' ? './quote-workflow.ts' : specifier, context)
 } })
-const { createWorkWorkflow, parseWorkCommand, canTransition } = await import('./work-workflow.ts')
+const { createWorkWorkflow, parseWorkCommand, canTransition, parseMeasurements } = await import('./work-workflow.ts')
 hook.deregister()
 
 const keys = ['ATELIER_REQUESTS_ENABLED', 'RAILWAY_ENVIRONMENT_NAME'] as const
@@ -112,4 +112,60 @@ test('cross-linked data is rejected and production stays closed', async () => {
   await assert.rejects(() => f.read(1), /Invalid intervention journal/)
   process.env.RAILWAY_ENVIRONMENT_NAME = 'production'
   assert.equal((await f.read(3)).status, 404)
+})
+
+const measurements = {
+  phase: 'before', measuredOn: '2026-12-31', frequency: 18000, liftAngle: 52, conditions: 'Remontage complet',
+  rows: [{ position: 'CB', rate: 3, amplitude: 255, beatError: 0.2 }, { position: 'CH', rate: 0, amplitude: 260, beatError: null }],
+}
+test('measurements preserve real zero and missing fields, canonical position order', () => {
+  const result = parseMeasurements(measurements)
+  assert.equal(result?.rows[0].position, 'CH')
+  assert.equal(result?.rows[0].rate, 0)
+  assert.equal(result?.rows[0].beatError, null)
+  assert.equal(result?.rows.length, 2)
+  assert.equal(parseMeasurements({ ...measurements, rows: [] }), null)
+  assert.equal(parseMeasurements({ ...measurements, measuredOn: '2026-02-31' }), null)
+  assert.equal(parseMeasurements({ ...measurements, frequency: 18000.1 }), null)
+  assert.equal(parseMeasurements({ ...measurements, phase: 'unknown' }), null)
+  assert.equal(parseMeasurements({ ...measurements, rows: [...measurements.rows, measurements.rows[0]] }), null)
+  assert.equal(parseMeasurements({ ...measurements, rows: [{ position: 'CH', rate: null, amplitude: null, beatError: null }] }), null)
+  assert.equal(parseMeasurements({ ...measurements, rows: [{ ...measurements.rows[0], rate: Infinity }] }), null)
+  assert.equal(parseMeasurements({ ...measurements, rows: [{ ...measurements.rows[0], beatError: -1 }] }), null)
+  assert.equal(parseMeasurements({ ...measurements, rows: [{ ...measurements.rows[0], rate: '1' }] }), null)
+  assert.equal(parseMeasurements({ ...measurements, rows: [{ ...measurements.rows[0], conformity: 'passed' }] }), null)
+})
+test('chronometry remains private unless explicitly shared and only the owner can read', async () => {
+  const f = fixture()
+  const command = { action: 'record_measurement', expectedVersion: 0, shared: false, measurements }
+  assert.equal((await f.command(1, command)).status, 403)
+  const privateEntry = await f.command(3, command)
+  assert.equal(privateEntry.status, 200)
+  assert.equal(privateEntry.data?.entries[0].measurements?.rows[0].rate, 0)
+  assert.equal((await f.read(1)).data?.entries.length, 0)
+  assert.equal((await f.command(3, { ...command, expectedVersion: 1, shared: true })).status, 200)
+  const result = await f.read(1)
+  assert.equal(result.data?.entries.length, 1)
+  assert.equal(result.data?.entries[0].measurements?.rows[1].amplitude, 255)
+  assert.equal((await f.read(2)).status, 404)
+  assert.equal((await f.command(3, command)).status, 409)
+})
+test('after-intervention measurement requires QC; waiting for parts blocks writes', async () => {
+  const f = fixture()
+  const command = { action: 'record_measurement', expectedVersion: 0, shared: true, measurements: { ...measurements, phase: 'after' } }
+  assert.equal((await f.command(3, command)).status, 409)
+  assert.equal((await f.command(3, trans('awaiting_part', 0))).status, 200)
+  assert.equal((await f.command(3, { ...command, expectedVersion: 1, measurements })).status, 409)
+  await f.command(3, trans('in_progress', 1))
+  await f.command(3, { ...operation, expectedVersion: 2 })
+  await f.command(3, trans('quality_control', 3))
+  const result = await f.command(3, { ...command, expectedVersion: 4 })
+  assert.equal(result.status, 200)
+  assert.equal(result.data?.entries.at(-1)?.measurements?.phase, 'after')
+})
+test('malformed stored measurement fails closed', async () => {
+  const f = fixture()
+  await f.command(3, { action: 'record_measurement', expectedVersion: 0, shared: true, measurements })
+  f.rows[0].measurements.conditions = { sensitive: 'invalid' }
+  await assert.rejects(() => f.read(1), /Invalid intervention journal/)
 })

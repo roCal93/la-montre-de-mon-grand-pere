@@ -6,9 +6,17 @@ const stages = ['in_progress', 'awaiting_part', 'quality_control'] as const
 type Kind = (typeof kinds)[number]
 type Stage = (typeof stages)[number]
 type Outcome = 'pass' | 'fail' | 'not_performed'
+const positions = ['CH', 'CB', '3H', '6H', '9H', '12H'] as const
+const phases = ['before', 'during', 'after'] as const
+type Position = (typeof positions)[number]
+type Phase = (typeof phases)[number]
+type MeasurementRow = { position: Position; rate: number | null; amplitude: number | null; beatError: number | null }
+type Measurement = { phase: Phase; measuredOn: string | null; frequency: number | null; liftAngle: number | null; conditions: string; rows: MeasurementRow[] }
+const measurementLabels: Record<Phase, string> = { before: 'Relevé avant intervention', during: 'Relevé intermédiaire', after: 'Relevé après intervention' }
 type WorkCommand = { expectedVersion: number } & (
   | { action: 'record'; kind: Kind; label: string; detail: string; shared: boolean; outcome?: Outcome }
   | { action: 'transition'; next: Stage }
+  | { action: 'record_measurement'; measurements: Measurement; shared: boolean }
 )
 type ScopeDeps = Parameters<typeof createAtelierScope>[0]
 type Dependencies = ScopeDeps & {
@@ -30,6 +38,37 @@ const link = (documentId: string) => ({ connect: [{ documentId }] })
 const filter = (documentId: string) => ({ documentId: { $eq: documentId } })
 const relPop = { fields: ['id'] }
 
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const only = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(key => keys.includes(key))
+const numberOrNull = (v: unknown, min: number, max: number): v is number | null =>
+  v === null || (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max)
+const dateOrNull = (v: unknown): v is string | null => {
+  if (v === null) return true
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const date = new Date(v + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === v
+}
+
+/** A missing observation is null, never zero. Preserve only validated measurement fields. */
+export function parseMeasurements(raw: unknown): Measurement | null {
+  if (!object(raw) || !only(raw, ['phase', 'measuredOn', 'frequency', 'liftAngle', 'conditions', 'rows']) ||
+      !phases.includes(raw.phase as Phase) || !dateOrNull(raw.measuredOn) ||
+      !(raw.frequency === null || validInt(raw.frequency, 1, 10000000)) ||
+      !numberOrNull(raw.liftAngle, 1, 180) || !text(raw.conditions, 0, 2000) ||
+      !Array.isArray(raw.rows) || raw.rows.length < 1 || raw.rows.length > 6) return null
+  const rows: MeasurementRow[] = []
+  for (const row of raw.rows) {
+    if (!object(row) || !only(row, ['position', 'rate', 'amplitude', 'beatError']) ||
+        !positions.includes(row.position as Position) || rows.some(item => item.position === row.position) ||
+        !numberOrNull(row.rate, -99999, 99999) || !numberOrNull(row.amplitude, 0, 500) ||
+        !numberOrNull(row.beatError, 0, 100) || (row.rate === null && row.amplitude === null && row.beatError === null)) return null
+    rows.push({ position: row.position as Position, rate: row.rate, amplitude: row.amplitude, beatError: row.beatError })
+  }
+  rows.sort((a, b) => positions.indexOf(a.position) - positions.indexOf(b.position))
+  return { phase: raw.phase as Phase, measuredOn: raw.measuredOn, frequency: raw.frequency as number | null, liftAngle: raw.liftAngle,
+    conditions: raw.conditions.trim(), rows }
+}
+
 export function parseWorkCommand(raw: unknown): WorkCommand | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const p = raw as Record<string, unknown>
@@ -37,6 +76,10 @@ export function parseWorkCommand(raw: unknown): WorkCommand | null {
   if (p.action === 'transition' && isStage(p.next) &&
       Object.keys(p).every(k => ['action', 'expectedVersion', 'next'].includes(k))) {
     return { action: 'transition', expectedVersion: p.expectedVersion, next: p.next }
+  }
+  if (p.action === 'record_measurement' && only(p, ['action', 'expectedVersion', 'measurements', 'shared']) && typeof p.shared === 'boolean') {
+    const measurements = parseMeasurements(p.measurements)
+    return measurements ? { action: 'record_measurement', expectedVersion: p.expectedVersion, measurements, shared: p.shared } : null
   }
   if (p.action !== 'record' || !kinds.includes(p.kind as Kind) ||
       !Object.keys(p).every(k => ['action', 'expectedVersion', 'kind', 'label', 'detail', 'shared', 'outcome'].includes(k)) ||
@@ -69,7 +112,7 @@ export function createWorkWorkflow(deps: Dependencies) {
     const rows = await deps.findEntries({
       filters: { request: filter(scope.id), intervention: filter(scope.intervention.documentId),
         customer: { id: { $eq: scope.ownerId } }, customer_watch: filter(scope.watchId) },
-      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at'],
+      fields: ['sequence', 'kind', 'label', 'detail', 'shared', 'outcome', 'previous_status', 'next_status', 'recorded_at', 'measurements'],
       populate: { request: relPop, intervention: relPop, customer: relPop, customer_watch: relPop },
       sort: 'sequence:asc', limit: MAX_ENTRIES + 1,
     })
@@ -77,10 +120,11 @@ export function createWorkWorkflow(deps: Dependencies) {
         rows.some((row, i) => !isId(row.documentId) || row.sequence !== i + 1 ||
           row.request?.documentId !== scope.id || row.intervention?.documentId !== scope.intervention.documentId ||
           row.customer?.id !== scope.ownerId || row.customer_watch?.documentId !== scope.watchId ||
-          (!kinds.includes(row.kind) && row.kind !== 'status') || typeof row.shared !== 'boolean' ||
+          (!kinds.includes(row.kind) && row.kind !== 'status' && row.kind !== 'measurement') || typeof row.shared !== 'boolean' ||
           (row.kind === 'note' && row.shared) || !text(row.label, 1, 150) ||
           !Number.isFinite(new Date(row.recorded_at).getTime()) ||
           (row.kind === 'control' && !allowedOutcome(row.outcome)) ||
+          (row.kind === 'measurement' && !parseMeasurements(row.measurements)) ||
           (row.kind === 'status' && (!isStage(row.previous_status) || !isStage(row.next_status))))) {
       throw new Error('Invalid intervention journal')
     }
@@ -97,6 +141,7 @@ export function createWorkWorkflow(deps: Dependencies) {
         recordedAt: row.recorded_at,
         ...(professional ? { shared: row.shared, sequence: row.sequence } : {}),
         ...(row.kind === 'control' ? { outcome: row.outcome } : {}),
+        ...(row.kind === 'measurement' ? { measurements: parseMeasurements(row.measurements) } : {}),
         ...(row.kind === 'status' ? { previousStatus: row.previous_status, nextStatus: row.next_status } : {}),
       })),
     }
@@ -141,6 +186,9 @@ export function createWorkWorkflow(deps: Dependencies) {
             if (input.kind === 'control' && status !== 'quality_control') return 'conflict' as const
             entry = { kind: input.kind, label: input.label, detail: input.detail, shared: input.shared,
               ...(input.kind === 'control' ? { outcome: input.outcome } : {}) }
+          } else if (input.action === 'record_measurement') {
+            if (status === 'awaiting_part' || (input.measurements.phase === 'after' && status !== 'quality_control')) return 'conflict' as const
+            entry = { kind: 'measurement', label: measurementLabels[input.measurements.phase], shared: input.shared, measurements: input.measurements }
           } else {
             if (!canTransition(status, input.next, rows.some(row => row.kind === 'operation' || row.kind === 'part'))) return 'conflict' as const
             next = input.next

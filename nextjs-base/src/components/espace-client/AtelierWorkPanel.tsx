@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatQuoteDate, INTERVENTION_STATUS_LABELS } from '@/lib/atelier/quote'
+import { AtelierMeasurementForm, MeasurementTable } from './AtelierMeasurementPanel'
+import type { Measurements } from '@/lib/atelier/measurements'
 
 type Kind = 'operation' | 'part' | 'note' | 'control'
 type Outcome = 'pass' | 'fail' | 'not_performed'
 type Stage = 'in_progress' | 'awaiting_part' | 'quality_control'
-type Entry = { id: string; kind: Kind | 'status'; label: string; detail: string; recordedAt: string; shared?: boolean; outcome?: Outcome }
+type Entry = { id: string; kind: Kind | 'status' | 'measurement'; label: string; detail: string; recordedAt: string; shared?: boolean; outcome?: Outcome; measurements?: Measurements }
 type Journal = { status: Stage; simulation: true; workVersion?: number; entries: Entry[] }
 const labels: Record<Entry['kind'], string> = {
-  operation: 'Opération effectuée', part: 'Pièce remplacée', note: 'Note interne', control: 'Contrôle qualité', status: 'Progression',
+  operation: 'Opération effectuée', part: 'Pièce remplacée', note: 'Note interne', control: 'Contrôle qualité', status: 'Progression', measurement: 'Mesures chronométriques',
 }
 const results: Record<Outcome, string> = { pass: 'Conforme', fail: 'Non conforme', not_performed: 'Non réalisé' }
 const field = 'w-full min-w-0 border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:focus:border-white'
@@ -127,6 +129,8 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
                 <button type="submit" className={primary} disabled={busy || !label.trim() || !detail.trim() || (activeKind === 'control' && !outcome)}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
               </fieldset>
             </form>}
+          {!full && data.status !== 'awaiting_part' && <AtelierMeasurementForm quality={data.status === 'quality_control'} busy={busy}
+            onSave={(measurements, shared, after) => void submit({ action: 'record_measurement', measurements, shared }, after)} />}
         </>}
         <div className="mt-5 space-y-3">
           <h4 className="font-semibold">Historique des travaux</h4>
@@ -140,6 +144,7 @@ export function AtelierWorkPanel({ requestId, professional, onStatus }: {
               <h5 className="mt-2 break-words text-sm font-semibold">{entry.label}</h5>
               {entry.outcome && <p className="mt-1 text-sm font-medium">{results[entry.outcome]}</p>}
               {entry.detail && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{entry.detail}</p>}
+              {entry.measurements && <MeasurementTable value={entry.measurements} />}
             </article>
           ))}
         </div>

@@ -77,7 +77,8 @@
         "part",
         "note",
         "control",
-        "status"
+        "status",
+        "measurement"
       ]
     },
     "label": {
@@ -117,6 +118,10 @@
       "type": "datetime",
       "private": true,
       "required": true
+    },
+    "measurements": {
+      "type": "json",
+      "private": true
     }
   }
 }

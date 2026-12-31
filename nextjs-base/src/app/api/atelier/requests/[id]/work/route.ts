@@ -11,6 +11,14 @@ const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('record'), expectedVersion, kind: z.enum(['operation', 'part', 'note', 'control']),
     label: z.string().trim().min(1).max(150), detail: z.string().trim().min(1).max(4000), shared: z.boolean(),
     outcome: z.enum(['pass', 'fail', 'not_performed']).optional() }).strict(),
+  z.object({ action: z.literal('record_measurement'), expectedVersion, shared: z.boolean(),
+    measurements: z.object({
+      phase: z.enum(['before', 'during', 'after']), measuredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      frequency: z.number().int().min(1).max(10000000).nullable(), liftAngle: z.number().min(1).max(180).nullable(),
+      conditions: z.string().trim().max(2000),
+      rows: z.array(z.object({ position: z.enum(['CH', 'CB', '3H', '6H', '9H', '12H']), rate: z.number().min(-99999).max(99999).nullable(),
+        amplitude: z.number().min(0).max(500).nullable(), beatError: z.number().min(0).max(100).nullable() }).strict()).min(1).max(6),
+    }).strict() }).strict(),
   z.object({ action: z.literal('transition'), expectedVersion, next: z.enum(['in_progress', 'awaiting_part', 'quality_control']) }).strict(),
 ])
 const headers = { 'Cache-Control': 'private, no-store, max-age=0' }
