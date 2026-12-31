@@ -9,6 +9,7 @@ export type AtelierRequest = {
   type: string
   status: string
   description: string
+  atelier_photo_count?: number | null
   admin_response?: string | null
   review_status?: string | null
   review_response?: string | null

@@ -1,3 +1,22 @@
+/** Bounded JPEG payload; no file IDs, external URLs, SVG or arbitrary metadata. */
+export const MAX_PHOTOS = 8
+export const MAX_PHOTO_BYTES = 320 * 1024
+
+export function parseRequestPhotos(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length < 2 || value.length > MAX_PHOTOS) return null
+  const photos: string[] = []
+  for (const photo of value) {
+    // Limit before regex / decoding; clients send raw base64, not a data URL.
+    if (typeof photo !== 'string' || photo.length < 16 ||
+        photo.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4 ||
+        photo.length % 4 !== 0 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(photo)) return null
+    const padding = photo.endsWith('==') ? 2 : photo.endsWith('=') ? 1 : 0
+    if (photo.length / 4 * 3 - padding > MAX_PHOTO_BYTES) return null
+    photos.push(photo)
+  }
+  return photos
+}
+
 export const REQUEST_TYPES = ['retour_garantie', 'reparation', 'nettoyage', 'autre'] as const
 export const REQUEST_STATUSES = ['pending', 'in_progress', 'quote_sent', 'accepted', 'completed', 'cancelled'] as const
 type RequestType = (typeof REQUEST_TYPES)[number]
@@ -10,9 +29,9 @@ const WATCH_FIELDS = {
   calibre: 120,
 } as const
 type WatchDetails = Partial<Record<keyof typeof WATCH_FIELDS, string>>
-type BaseSubmission = { type: RequestType; description: string }
+type BaseSubmission = { type: RequestType; description: string; photos?: string[] }
 export type Submission = BaseSubmission & (
-  | { kind: 'legacy'; watchFileDocumentId: string }
+  | { kind: 'legacy'; watchFileDocumentId: string; submissionId?: string }
   | { kind: 'new'; submissionId: string; watch: WatchDetails }
   | { kind: 'existing'; submissionId: string; customerWatchDocumentId: string }
 )
@@ -41,7 +60,7 @@ function present(value: unknown) {
 export function parseSubmission(input: unknown): Result {
   if (!isRecord(input)) return { error: 'Données de demande invalides' }
 
-  const allowed = new Set(['type', 'description', 'watch_description', 'watch_file', 'new_watch', 'customer_watch_document_id', 'submission_id'])
+  const allowed = new Set(['type', 'description', 'watch_description', 'watch_file', 'new_watch', 'customer_watch_document_id', 'submission_id', 'request_photos'])
   if (Object.keys(input).some((key) => !allowed.has(key))) {
     return { error: 'Champ de demande non autorisé' }
   }
@@ -58,12 +77,17 @@ export function parseSubmission(input: unknown): Result {
 
   const count = [input.watch_file, input.new_watch, input.customer_watch_document_id].filter(present).length
   if (count !== 1) return { error: 'Choisir exactement une montre' }
-  const base = { type: type as RequestType, description }
+  const photos = input.request_photos === undefined ? undefined : parseRequestPhotos(input.request_photos)
+  if (photos === null) return { error: 'Deux à huit photos JPEG valides sont requises' }
+  const base = { type: type as RequestType, description, ...(photos ? { photos } : {}) }
 
   if (present(input.watch_file)) {
     const watchFileDocumentId = legacyDocumentId(input.watch_file)
     if (!watchFileDocumentId) return { error: 'Dossier montre invalide' }
-    return { data: { ...base, kind: 'legacy', watchFileDocumentId } }
+    if (!photos) return { data: { ...base, kind: 'legacy', watchFileDocumentId } }
+    const submissionId = input.submission_id
+    if (typeof submissionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(submissionId)) return { error: 'Identifiant de soumission invalide' }
+    return { data: { ...base, kind: 'legacy', watchFileDocumentId, submissionId: submissionId.toLowerCase() } }
   }
 
   const submissionId = input.submission_id

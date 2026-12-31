@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     if (!isAtelierTestAccount(user.email)) return fail('Parcours réservé aux comptes de test.', 403)
 
     const parsed = parseAtelierSubmission(await req.json().catch(() => null))
-    if (!parsed) return fail('Vérifiez les informations de votre demande.', 400)
+    if (!parsed) return fail('Vérifiez les informations et les deux photos obligatoires de votre demande.', 400)
 
     // All writes use the caller's own JWT. No service token or customer override.
     const result = await fetch(`${process.env.NEXT_PUBLIC_STRAPI_URL}/api/service-requests`, {
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
 
     if (!result.ok || !body?.data?.documentId) {
       const messages: Record<number, string> = {
-        400: 'Vérifiez les informations de votre demande.',
+        400: 'Vérifiez les informations et les photos de votre demande (face et fond obligatoires).',
         401: 'Votre session a expiré. Reconnectez-vous.',
         403: 'Cette demande n’est pas autorisée.',
         404: 'La montre sélectionnée est introuvable.',
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       return fail(messages[status] ?? 'Impossible de confirmer l’envoi. Réessayez sans modifier votre demande.', status)
     }
 
-    // Deliberately no notification emails, payments, uploads or service tokens in preview.
+    // No service token or public media upload; Strapi validates and stores the private photo set.
     return NextResponse.json({ ok: true }, { status: result.status === 200 ? 200 : 201 })
   } catch {
     return fail('Impossible de confirmer l’envoi. Réessayez sans modifier votre demande.', 503)

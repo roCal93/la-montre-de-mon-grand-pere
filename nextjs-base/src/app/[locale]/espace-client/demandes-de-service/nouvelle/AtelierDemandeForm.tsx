@@ -3,6 +3,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { AtelierPhotoInputs } from '@/components/espace-client/AtelierPhotoInputs'
+import { MAX_PHOTOS } from '@/lib/atelier/photos'
 import {
   parseAtelierSubmission,
   privateWatchLabel,
@@ -56,17 +58,23 @@ export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyU
   const [type, setType] = useState<ServiceType>('reparation')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [photos, setPhotos] = useState<Array<string | null>>(() => Array(MAX_PHOTOS).fill(null))
+  const [photosBusy, setPhotosBusy] = useState(false)
   const inFlight = useRef(false)
   const attempt = useRef<{ fingerprint: string; id: string } | null>(null)
   const newWatch = selection === 'new'
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (inFlight.current) return
+    if (inFlight.current || photosBusy) return
     setError(null)
+    if (!photos[0] || !photos[1]) {
+      setError('Ajoutez les deux photos obligatoires : face avant et fond de boîte.')
+      return
+    }
     const values = new FormData(event.currentTarget)
     const description = String(values.get('description') ?? '').trim()
-    const base = { type, description }
+    const base = { type, description, request_photos: photos.filter((photo): photo is string => !!photo) }
 
     let draft: unknown
     if (newWatch) {
@@ -83,16 +91,13 @@ export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyU
       return
     }
 
-    const legacySubmission = selection.startsWith('legacy:')
-    const unconfirmed = legacySubmission
-      ? 'Impossible de confirmer l’envoi. Vérifiez vos demandes avant de renvoyer.'
-      : 'Impossible de confirmer l’envoi. Réessayez sans modifier votre demande.'
+    const unconfirmed = 'Impossible de confirmer l’envoi. Réessayez sans modifier votre demande.'
     inFlight.current = true
     setPending(true)
     let succeeded = false
     try {
       let payload = draft
-      if (typeof draft === 'object' && draft !== null && 'kind' in draft && draft.kind !== 'legacy') {
+      if (typeof draft === 'object' && draft !== null && 'kind' in draft) {
         attempt.current = submissionAttempt(attempt.current, draft, () => crypto.randomUUID())
         payload = { ...draft, submission_id: attempt.current.id }
       }
@@ -108,7 +113,7 @@ export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyU
       })
       const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null
       if (!response.ok || result?.ok !== true) {
-        setError(legacySubmission && response.status >= 500 ? unconfirmed : result?.error ?? unconfirmed)
+        setError(response.status >= 500 ? unconfirmed : result?.error ?? unconfirmed)
         return
       }
       succeeded = true
@@ -226,10 +231,12 @@ export function AtelierDemandeForm({ locale, watchFiles, privateWatches, legacyU
             <p id="atelier-description-help" className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">10 à 2 000 caractères.</p>
           </fieldset>
 
+          <AtelierPhotoInputs photos={photos} onChange={setPhotos} onBusyChange={setPhotosBusy} disabled={pending} />
+
           <div className="border-t border-neutral-200 pt-5 dark:border-neutral-700">
             {error && <p role="alert" className="mb-4 border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</p>}
             <div className="flex flex-wrap items-center gap-4">
-              <button type="submit" disabled={pending} className="border border-black bg-black px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-60 dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200">
+              <button type="submit" disabled={pending || photosBusy} className="border border-black bg-black px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-60 dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200">
                 {pending ? 'Envoi en cours…' : 'Envoyer la demande'}
               </button>
               <Link href={listPath} className="text-sm text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">Annuler</Link>

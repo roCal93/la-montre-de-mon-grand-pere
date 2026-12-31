@@ -4,6 +4,7 @@ import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import { strapiAuthGet } from '@/lib/strapi-auth-client'
 import { isAtelierPreviewEnabled, isAtelierTestAccount } from '@/lib/atelier/preview'
 import { isDocumentId, privateWatchLabel } from '@/lib/atelier/request'
+import { AtelierPhotoGallery } from '@/components/espace-client/AtelierPhotoGallery'
 import {
   formatAtelierDate,
   REQUEST_STATUS_COLORS,
@@ -95,6 +96,7 @@ export default async function AtelierWatchPage({ params }: { params: Promise<{ l
                   </div>
                 )}
                 {request.review_status === 'accepted' && <p className="mt-3 text-sm text-neutral-500">Attendez les instructions de l’atelier avant tout envoi.</p>}
+                <AtelierPhotoGallery requestId={request.documentId} count={request.atelier_photo_count} />
                 <Link href={`/${locale}/espace-client/demandes-de-service/${request.documentId}`}
                   className="mt-3 inline-block text-sm underline">Voir la demande et les messages</Link>
               </li>

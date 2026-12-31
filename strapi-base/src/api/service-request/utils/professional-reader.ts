@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 const TEST_PRO = 'atelier-pro@example.invalid'
 const TEST_CUSTOMERS = ['atelier-a@example.invalid', 'atelier-b@example.invalid']
 const PAGE_SIZE = 25
-const BASE_REQUEST_FIELDS = ['type', 'description', 'watch_description', 'status', 'admin_response', 'createdAt', 'updatedAt']
+const BASE_REQUEST_FIELDS = ['type', 'description', 'watch_description', 'status', 'admin_response', 'createdAt', 'updatedAt', 'atelier_photo_count']
 const REQUEST_FIELDS = [...BASE_REQUEST_FIELDS, 'review_status', 'review_version', 'review_response']
 const REVIEW_STATUSES = ['submitted', 'needs_info', 'accepted', 'refused', 'cancelled'] as const
 type ReviewStatus = (typeof REVIEW_STATUSES)[number]

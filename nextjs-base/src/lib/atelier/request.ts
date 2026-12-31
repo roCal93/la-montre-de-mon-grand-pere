@@ -1,3 +1,5 @@
+import { parseRequestPhotos } from './photos'
+
 /** Contract for the staging Atelier form. No client-supplied Strapi relations. */
 export const SERVICE_TYPES = [
   'retour_garantie', 'reparation', 'nettoyage', 'autre',
@@ -22,7 +24,7 @@ export type LegacyWatch = {
   reference: string
   product?: { name?: string } | null
 }
-type Base = { type: ServiceType; description: string }
+type Base = { type: ServiceType; description: string; request_photos: string[]; submission_id: string }
 export type AtelierSubmission = Base & (
   | { kind: 'legacy'; watch_file_document_id: string }
   | { kind: 'existing'; customer_watch_document_id: string; submission_id: string }
@@ -46,24 +48,25 @@ export function parseAtelierSubmission(input: unknown): AtelierSubmission | null
   if (typeof type !== 'string' || !SERVICE_TYPES.includes(type as ServiceType)) return null
   const description = typeof input.description === 'string' ? input.description.trim() : ''
   if (description.length < 10 || description.length > 2000) return null
-  const base = { type: type as ServiceType, description }
-  const keys = ['kind', 'type', 'description']
+  const request_photos = parseRequestPhotos(input.request_photos)
+  if (!request_photos) return null
+  const submissionId = input.submission_id
+  if (typeof submissionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(submissionId)) return null
+  const submission_id = submissionId.toLowerCase()
+  const base = { type: type as ServiceType, description, request_photos, submission_id }
+  const keys = ['kind', 'type', 'description', 'request_photos', 'submission_id']
 
   if (input.kind === 'legacy') {
     if (!onlyKeys(input, [...keys, 'watch_file_document_id']) || !isDocumentId(input.watch_file_document_id)) return null
     return { ...base, kind: 'legacy', watch_file_document_id: input.watch_file_document_id }
   }
 
-  const submissionId = input.submission_id
-  if (typeof submissionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(submissionId)) return null
-  const submission_id = submissionId.toLowerCase()
-
   if (input.kind === 'existing') {
-    if (!onlyKeys(input, [...keys, 'submission_id', 'customer_watch_document_id']) || !isDocumentId(input.customer_watch_document_id)) return null
+    if (!onlyKeys(input, [...keys, 'customer_watch_document_id']) || !isDocumentId(input.customer_watch_document_id)) return null
     return { ...base, kind: 'existing', customer_watch_document_id: input.customer_watch_document_id, submission_id }
   }
 
-  if (input.kind !== 'new' || type === 'retour_garantie' || !onlyKeys(input, [...keys, 'submission_id', 'new_watch']) || !isRecord(input.new_watch)) return null
+  if (input.kind !== 'new' || type === 'retour_garantie' || !onlyKeys(input, [...keys, 'new_watch']) || !isRecord(input.new_watch)) return null
   const details = input.new_watch
   if (!onlyKeys(details, Object.keys(WATCH_FIELDS))) return null
   const new_watch: WatchDetails = {}
@@ -77,7 +80,7 @@ export function parseAtelierSubmission(input: unknown): AtelierSubmission | null
 }
 
 export function toStrapiSubmission(input: AtelierSubmission) {
-  const base = { type: input.type, description: input.description }
+  const base = { type: input.type, description: input.description, request_photos: input.request_photos, submission_id: input.submission_id }
   switch (input.kind) {
     case 'legacy': return { ...base, watch_file: { connect: [{ documentId: input.watch_file_document_id }] } }
     case 'existing': return { ...base, customer_watch_document_id: input.customer_watch_document_id, submission_id: input.submission_id }

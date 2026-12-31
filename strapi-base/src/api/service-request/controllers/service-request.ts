@@ -10,6 +10,8 @@ import { isRecord, parseSubmission, REQUEST_STATUSES, watchLabel } from '../util
 import { createProfessionalReader } from '../utils/professional-reader'
 import { createThreadController } from '../utils/thread'
 import { persistMessageAndNotification } from '../../atelier-notification/utils/outbox'
+import { createPhotoReader, isPhotoCustomer, photoPreviewEnabled } from '../utils/photo-reader'
+import { sanitizePhotos } from '../utils/photo-storage'
 
 type UID = 'api::service-request.service-request'
 const MODEL_UID: UID = 'api::service-request.service-request'
@@ -19,7 +21,7 @@ const LEGACY_WATCH_UID = 'api::watch-file.watch-file'
 type User = { id: number; email?: string }
 const WATCH_FIELDS = ['reference', 'source', 'marque', 'modele', 'referencePiece', 'mouvement', 'calibre']
 const REVIEW_FIELDS = ['review_status', 'review_response']
-const REQUEST_FIELDS = ['type', 'watch_description', 'description', 'status', 'admin_response', 'createdAt', 'updatedAt']
+const REQUEST_FIELDS = ['type', 'watch_description', 'description', 'status', 'admin_response', 'createdAt', 'updatedAt', 'atelier_photo_count']
 const LEGACY_POPULATE = {
   customer: { fields: ['id'] },
   sharedCustomers: { fields: ['id'] },
@@ -96,8 +98,14 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
   })
   const messages = () => strapi.documents('api::atelier-message.atelier-message' as any) as any
   const events = () => strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any
+  const privatePhotos = () => strapi.documents('api::atelier-request-photo.atelier-request-photo' as any) as any
 
   return {
+    ...createPhotoReader({
+      findUser,
+      findRequest: (query) => requests().findFirst(query),
+      findPhoto: (query) => privatePhotos().findFirst(query),
+    }),
     ...createThreadController({
       findUser,
       findRequest: (query) => requests().findFirst(query),
@@ -188,7 +196,10 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
         customer: user.id,
       }
 
-      if (input.kind === 'legacy') {
+      if (input.kind === 'legacy' && !input.photos) {
+        // The pre-existing public-site flow remains compatible. The designated
+        // staging customers cannot bypass the new required photos via that route.
+        if (photoPreviewEnabled(process.env) && isPhotoCustomer(await findUser(user.id), user.id)) return ctx.badRequest('Ajoutez les photos de face et de fond de la montre')
         const watch = await legacyWatches().findOne({
           documentId: input.watchFileDocumentId,
           fields: ['reference'],
@@ -209,10 +220,13 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
         return { data: toResponse(entry) }
       }
 
-      // Do not enable the new flow until staging test accounts/storage are ready.
-      if (process.env.ATELIER_REQUESTS_ENABLED !== 'true') {
-        return ctx.forbidden('Les nouvelles demandes Atelier ne sont pas encore activées')
+      // New Atelier submissions (including a historical watch selected in the
+      // preview form) carry their own immutable photo set. No public media IDs.
+      if (!photoPreviewEnabled(process.env)) return ctx.forbidden('Les nouvelles demandes Atelier ne sont pas encore activées')
+      if (ctx.state.auth?.strategy?.name !== 'users-permissions' || !isPhotoCustomer(await findUser(user.id), user.id)) {
+        return ctx.forbidden('Parcours réservé aux comptes de test')
       }
+      if (!input.photos || !input.submissionId) return ctx.badRequest('Ajoutez les photos de face et de fond de la montre')
 
       const submissionKey = `${user.id}:${input.submissionId}`
       const submissionHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
@@ -235,13 +249,27 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
       const prior = await findSubmission()
       if (prior) return replay(prior)
 
+      const sanitizedPhotos = await sanitizePhotos(input.photos)
+      if (!sanitizedPhotos) return ctx.badRequest('Photos JPEG invalides ou trop volumineuses')
+
       try {
         const result = await strapi.db.transaction(async () => {
           const existing = await findSubmission()
           if (existing) return { entry: existing, replayed: true }
 
           let watch: any
-          if (input.kind === 'new') {
+          let label: string
+          let association: Record<string, unknown>
+          if (input.kind === 'legacy') {
+            watch = await legacyWatches().findOne({
+              documentId: input.watchFileDocumentId,
+              fields: ['reference'],
+              populate: LEGACY_POPULATE,
+            })
+            if (!canAccessLegacy(watch, user.id)) return { denied: true }
+            label = [watch.product?.name?.trim(), watch.reference?.trim()].filter(Boolean).join(' - ')
+            association = { watch_file: { connect: [{ documentId: input.watchFileDocumentId }] } }
+          } else if (input.kind === 'new') {
             watch = await watches().create({
               data: {
                 ...input.watch,
@@ -250,6 +278,8 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
                 customer: user.id,
               },
             })
+            label = watchLabel(watch)
+            association = { customer_watch: { connect: [{ documentId: watch.documentId }] }, review_status: 'submitted', review_version: 0 }
           } else {
             watch = await watches().findOne({
               documentId: input.customerWatchDocumentId,
@@ -257,20 +287,29 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
               populate: { customer: { fields: ['id'] } },
             })
             if (!watch || watch.customer?.id !== user.id) return { denied: true }
+            label = watchLabel(watch)
+            association = { customer_watch: { connect: [{ documentId: watch.documentId }] }, review_status: 'submitted', review_version: 0 }
           }
 
           const entry = await requests().create({
             data: {
               ...base,
-              review_status: 'submitted',
-              review_version: 0,
-              watch_description: watchLabel(watch).slice(0, 250),
-              customer_watch: { connect: [{ documentId: watch.documentId }] },
+              ...association,
+              watch_description: label.slice(0, 250) || null,
+              atelier_photo_count: sanitizedPhotos.length,
               submission_key: submissionKey,
               submission_hash: submissionHash,
             },
             populate: SAFE_POPULATE,
           })
+          // Request, watch (if new) and all photos commit or roll back together.
+          for (const [position, content] of sanitizedPhotos.entries()) {
+            await privatePhotos().create({ data: {
+              photo_key: `${entry.documentId}:${position}`,
+              request: { connect: [{ documentId: entry.documentId }] },
+              customer: user.id, position, content,
+            } })
+          }
           return { entry, replayed: false }
         })
         if ('denied' in result) return ctx.notFound('Fiche montre introuvable')
@@ -309,9 +348,9 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
     async delete(ctx) {
       if (!canManage(ctx)) return ctx.forbidden('Accès réservé à l’atelier')
       const current = await requests().findOne({
-        documentId: ctx.params.id, fields: ['review_status'], populate: { customer_watch: { fields: ['reference'] } },
+        documentId: ctx.params.id, fields: ['review_status', 'atelier_photo_count'], populate: { customer_watch: { fields: ['reference'] } },
       })
-      if (current?.customer_watch || current?.review_status) return ctx.forbidden('Suppression interdite pour une demande Atelier')
+      if (current?.customer_watch || current?.review_status || current?.atelier_photo_count) return ctx.forbidden('Suppression interdite pour une demande Atelier avec historique')
       return super.delete(ctx)
     },
   }

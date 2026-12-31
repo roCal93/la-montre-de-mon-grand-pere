@@ -12,6 +12,7 @@ const staging = 'https://strapi-staging-staging-69ae.up.railway.app'
 const payload = {
   kind: 'new', type: 'reparation', description: 'La montre ne fonctionne plus.',
   submission_id: '9e199f0b-4f19-4b13-88f3-9f74109b76ca', new_watch: { marque: 'Omega' },
+  request_photos: ['/9j/AAAAAAECAwQF', '/9j/AAAAAAECAwQG'],
 }
 const user = { id: 2, email: 'atelier-b@example.invalid', username: 'atelier-test-b' }
 
@@ -51,7 +52,7 @@ describe('Atelier preview request authentication', () => {
     expect(write).toHaveBeenCalledTimes(1)
     expect(write).toHaveBeenCalledWith(`${staging}/api/service-requests`, expect.objectContaining({
       headers: { Authorization: 'Bearer test-client-jwt', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: { type: payload.type, description: payload.description, new_watch: payload.new_watch, submission_id: payload.submission_id } }),
+      body: JSON.stringify({ data: { type: payload.type, description: payload.description, request_photos: payload.request_photos, submission_id: payload.submission_id, new_watch: payload.new_watch } }),
     }))
   })
 
@@ -74,6 +75,11 @@ describe('Atelier preview request authentication', () => {
     vi.stubEnv('VERCEL_ENV', 'production')
     expect((await POST(request())).status).toBe(403)
     expect(jwt).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('rejects missing required photos without writing to Strapi', async () => {
+    expect((await POST(request({ ...payload, request_photos: [payload.request_photos[0]] }))).status).toBe(400)
     expect(write).not.toHaveBeenCalled()
   })
 

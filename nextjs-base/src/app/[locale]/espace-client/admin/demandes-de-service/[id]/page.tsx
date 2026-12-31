@@ -9,10 +9,12 @@ import { REQUEST_STATUS_LABELS } from '@/lib/atelier/watch'
 import type { ReviewState, ReviewEvent, InterventionSummary } from '@/lib/atelier/review'
 import { AtelierReviewForm } from './AtelierReviewForm'
 import { AtelierThread } from '@/components/espace-client/AtelierThread'
+import { AtelierPhotoGallery } from '@/components/espace-client/AtelierPhotoGallery'
 import { ServiceRequestAdminForm } from './ServiceRequestAdminForm'
 
 interface ServiceRequestAdmin {
   documentId: string
+  atelier_photo_count?: number | null
   type: string
   description: string
   watch_description?: string
@@ -156,6 +158,8 @@ export default async function AdminDemandeDeServiceDetailPage({
           </p>
         </aside>
       </div>
+
+      {professional && <AtelierPhotoGallery requestId={id} count={request.atelier_photo_count} />}
 
       <div className="mt-6">
         {professional ? (

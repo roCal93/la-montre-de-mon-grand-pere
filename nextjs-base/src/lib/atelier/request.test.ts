@@ -10,7 +10,8 @@ import { isAtelierPreviewEnabled, isAtelierTestAccount } from './preview'
 
 const id = 'abcdefghijklmnopqrstuvwx'
 const uuid = '9e199f0b-4f19-4b13-88f3-9f74109b76ca'
-const base = { type: 'reparation', description: 'La montre ne fonctionne plus.' }
+const request_photos = ['/9j/AAAAAAECAwQF', '/9j/AAAAAAECAwQG']
+const base = { type: 'reparation', description: 'La montre ne fonctionne plus.', request_photos }
 
 describe('Atelier preview contract', () => {
   it('normalizes new watch fields and maps to the Strapi contract', () => {
@@ -30,11 +31,11 @@ describe('Atelier preview contract', () => {
 
   it('maps existing private and historical watches separately', () => {
     const existing = parseAtelierSubmission({ ...base, kind: 'existing', customer_watch_document_id: id, submission_id: uuid })
-    const historical = parseAtelierSubmission({ ...base, kind: 'legacy', watch_file_document_id: id })
+    const historical = parseAtelierSubmission({ ...base, kind: 'legacy', watch_file_document_id: id, submission_id: uuid })
     assert.ok(existing)
     assert.ok(historical)
     assert.deepEqual(toStrapiSubmission(existing), { ...base, customer_watch_document_id: id, submission_id: uuid })
-    assert.deepEqual(toStrapiSubmission(historical), { ...base, watch_file: { connect: [{ documentId: id }] } })
+    assert.deepEqual(toStrapiSubmission(historical), { ...base, submission_id: uuid, watch_file: { connect: [{ documentId: id }] } })
   })
 
   it('rejects forged ownership, status and arbitrary relation objects', () => {
@@ -51,6 +52,14 @@ describe('Atelier preview contract', () => {
       { new_watch: { customer: 2 } }, { new_watch: { marque: 'x'.repeat(121) } },
       { type: 'retour_garantie' }, { customer_watch_document_id: id },
     ]) assert.equal(parseAtelierSubmission({ ...good, ...extra }), null)
+  })
+
+  it('requires two to eight bounded JPEG payloads, with no arbitrary URLs or media IDs', () => {
+    const good = { ...base, kind: 'new', new_watch: {}, submission_id: uuid }
+    for (const photos of [undefined, [], [request_photos[0]], Array(9).fill(request_photos[0]), ['https://example.test/a.jpg', request_photos[1]], ['data:image/jpeg;base64,' + request_photos[0], request_photos[1]], ['/9j/' + 'A'.repeat(500000), request_photos[1]]]) {
+      assert.equal(parseAtelierSubmission({ ...good, request_photos: photos }), null)
+    }
+    assert.ok(parseAtelierSubmission(good))
   })
 
   it('deduplicates watches from the authenticated request list', () => {

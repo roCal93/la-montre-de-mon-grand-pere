@@ -1,0 +1,56 @@
+{
+  "kind": "collectionType",
+  "collectionName": "atelier_request_photos",
+  "info": {
+    "singularName": "atelier-request-photo",
+    "pluralName": "atelier-request-photos",
+    "displayName": "Photo privée Atelier",
+    "description": "Photos de la demande conservées hors de la médiathèque."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "photo_key": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "private": true,
+      "maxLength": 32
+    },
+    "request": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::service-request.service-request",
+      "required": true,
+      "private": true
+    },
+    "customer": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true,
+      "private": true
+    },
+    "position": {
+      "type": "integer",
+      "min": 0,
+      "max": 7,
+      "required": true,
+      "private": true
+    },
+    "content": {
+      "type": "text",
+      "required": true,
+      "private": true
+    }
+  }
+}

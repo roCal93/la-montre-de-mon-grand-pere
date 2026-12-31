@@ -54,3 +54,14 @@ test('reject malformed input, invalid idempotency keys and oversized values', ()
     { ...base, type: 'retour_garantie', submission_id, new_watch: {} },
   ]) assert.ok('error' in parseSubmission(payload))
 })
+
+test('valid photo payload travels with the idempotent submission', () => {
+  const request_photos = ['/9j/AAAAAAECAwQF', '/9j/AAAAAAECAwQG']
+  assert.deepEqual(parseSubmission({ ...base, submission_id, request_photos, new_watch: {} }), {
+    data: { ...base, photos: request_photos, kind: 'new', submissionId: submission_id, watch: {} },
+  })
+  assert.ok('data' in parseSubmission({ ...base, submission_id, request_photos, watch_file: documentId }))
+  for (const photos of [[], [request_photos[0]], Array(9).fill(request_photos[0]), ['https://example.test/photo', request_photos[1]], [1, 2]]) {
+    assert.ok('error' in parseSubmission({ ...base, submission_id, request_photos: photos, new_watch: {} }))
+  }
+})
