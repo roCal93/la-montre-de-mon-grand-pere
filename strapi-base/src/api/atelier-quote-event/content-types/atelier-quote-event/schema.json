@@ -1,0 +1,94 @@
+{
+  "kind": "collectionType",
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "collectionName": "atelier_quote_events",
+  "info": {
+    "singularName": "atelier-quote-event",
+    "pluralName": "atelier-quote-events",
+    "displayName": "Événement devis Atelier",
+    "description": "Journal transactionnel et protection contre les commandes concurrentes."
+  },
+  "attributes": {
+    "event_key": {
+      "type": "string",
+      "required": true,
+      "maxLength": 48,
+      "private": true,
+      "unique": true
+    },
+    "request": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::service-request.service-request",
+      "required": true,
+      "private": true
+    },
+    "intervention": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::atelier-intervention.atelier-intervention",
+      "required": true,
+      "private": true
+    },
+    "customer": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true,
+      "private": true
+    },
+    "customer_watch": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::customer-watch.customer-watch",
+      "required": true,
+      "private": true
+    },
+    "actor": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true,
+      "private": true
+    },
+    "workflow_version": {
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 1000000,
+      "private": true
+    },
+    "action": {
+      "type": "enumeration",
+      "enum": [
+        "simulate_reception",
+        "diagnose",
+        "publish",
+        "accept",
+        "refuse"
+      ],
+      "required": true,
+      "private": true
+    },
+    "quote_version": {
+      "type": "integer",
+      "min": 1,
+      "max": 20,
+      "private": true
+    },
+    "detail": {
+      "type": "json",
+      "private": true
+    }
+  }
+}

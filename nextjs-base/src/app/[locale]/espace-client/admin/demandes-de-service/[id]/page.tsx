@@ -10,6 +10,7 @@ import type { ReviewState, ReviewEvent, InterventionSummary } from '@/lib/atelie
 import { AtelierReviewForm } from './AtelierReviewForm'
 import { AtelierThread } from '@/components/espace-client/AtelierThread'
 import { AtelierPhotoGallery } from '@/components/espace-client/AtelierPhotoGallery'
+import { AtelierQuotePanel } from '@/components/espace-client/AtelierQuotePanel'
 import { ServiceRequestAdminForm } from './ServiceRequestAdminForm'
 
 interface ServiceRequestAdmin {
@@ -169,9 +170,9 @@ export default async function AdminDemandeDeServiceDetailPage({
             {(request.review?.response || request.admin_response) && <p className="mt-3 whitespace-pre-wrap break-words text-sm">{request.review?.response || request.admin_response}</p>}
             {request.intervention && (
               <div className="mt-4 border border-neutral-200 p-4 dark:border-neutral-700">
-                <p className="text-sm font-medium">Prise en charge ouverte</p>
+                <p className="text-sm font-medium">Intervention associée</p>
                 <p className="mt-1 break-all text-xs text-neutral-500">{request.intervention.reference}</p>
-                <p className="mt-2 text-sm">En attente des conditions et du forfait initial. Aucun envoi autorisé.</p>
+                <p className="mt-2 text-sm">La réception, le diagnostic et les devis de test sont gérés ci-dessous.</p>
               </div>
             )}
             {request.review?.status === 'accepted' && !request.intervention && (
@@ -205,6 +206,7 @@ export default async function AdminDemandeDeServiceDetailPage({
           }}
         />}
       </div>
+      {professional && request.review?.status === 'accepted' && request.intervention && <AtelierQuotePanel requestId={id} professional />}
       {professional && request.customer_watch && <AtelierThread key={`${id}:${request.review?.version ?? 0}`} requestId={id} professional />}
     </div>
   )

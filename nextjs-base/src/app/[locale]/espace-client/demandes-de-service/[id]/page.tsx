@@ -7,6 +7,7 @@ import { isDocumentId, privateWatchLabel, type PrivateWatch } from '@/lib/atelie
 import { formatAtelierDate, REQUEST_STATUS_COLORS, REQUEST_STATUS_LABELS, REQUEST_TYPE_LABELS, type AtelierRequest } from '@/lib/atelier/watch'
 import { AtelierThread } from '@/components/espace-client/AtelierThread'
 import { AtelierPhotoGallery } from '@/components/espace-client/AtelierPhotoGallery'
+import { AtelierQuotePanel } from '@/components/espace-client/AtelierQuotePanel'
 
 type RequestDetail = AtelierRequest & { customer_watch?: PrivateWatch | null; watch_description?: string; watch_file?: { reference?: string; product?: { name?: string } } | null }
 
@@ -41,9 +42,10 @@ export default async function AtelierRequestDetailPage({ params }: { params: Pro
       <section className="mt-6 border border-neutral-200 p-5 dark:border-neutral-700">
         <h2 className="text-sm font-semibold">Votre demande initiale</h2>
         <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">{request.description}</p>
-        {request.review_status === 'accepted' && <p className="mt-4 text-sm text-neutral-500">Attendez les conditions de prise en charge et les instructions avant tout envoi.</p>}
+        {request.review_status === 'accepted' && <p className="mt-4 text-sm text-neutral-500">Mode staging : n’expédiez pas de montre et n’effectuez aucun paiement réel.</p>}
       </section>
       <AtelierPhotoGallery requestId={id} count={request.atelier_photo_count} />
+      {request.customer_watch && request.review_status === 'accepted' && <AtelierQuotePanel requestId={id} />}
       {request.customer_watch && <AtelierThread key={id} requestId={id} />}
     </div>
   )

@@ -59,10 +59,31 @@
         "report_ready",
         "completed",
         "impossible",
-        "cancelled"
+        "cancelled",
+        "return_pending"
       ],
       "required": true,
       "default": "opened"
+    },
+    "workflow_version": {
+      "type": "integer",
+      "private": true,
+      "min": 0,
+      "default": 0
+    },
+    "preview_forfait_cents": {
+      "type": "integer",
+      "private": true,
+      "min": 0,
+      "max": 10000000
+    },
+    "preview_received_at": {
+      "type": "datetime",
+      "private": true
+    },
+    "quote_diagnosis": {
+      "type": "text",
+      "private": true
     }
   }
 }

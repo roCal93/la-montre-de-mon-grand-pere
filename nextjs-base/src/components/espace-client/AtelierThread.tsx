@@ -60,8 +60,15 @@ export function AtelierThread({ requestId, professional = false }: Props) {
   useEffect(() => {
     const controller = new AbortController()
     void load(undefined, controller.signal)
-    return () => controller.abort()
-  }, [load])
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === requestId) void load(undefined, controller.signal)
+    }
+    window.addEventListener('atelier:quote-updated', refresh)
+    return () => {
+      controller.abort()
+      window.removeEventListener('atelier:quote-updated', refresh)
+    }
+  }, [load, requestId])
 
   useEffect(() => {
     if (!loaded) return

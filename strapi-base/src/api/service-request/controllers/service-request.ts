@@ -9,7 +9,8 @@ import { isRecord, parseSubmission, REQUEST_STATUSES, watchLabel } from '../util
 
 import { createProfessionalReader } from '../utils/professional-reader'
 import { createThreadController } from '../utils/thread'
-import { persistMessageAndNotification } from '../../atelier-notification/utils/outbox'
+import { persistMessageAndNotification, notificationData } from '../../atelier-notification/utils/outbox'
+import { createQuoteWorkflow } from '../utils/quote-workflow'
 import { createPhotoReader, isPhotoCustomer, photoPreviewEnabled } from '../utils/photo-reader'
 import { sanitizePhotos } from '../utils/photo-storage'
 
@@ -99,8 +100,39 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => {
   const messages = () => strapi.documents('api::atelier-message.atelier-message' as any) as any
   const events = () => strapi.documents('api::atelier-status-event.atelier-status-event' as any) as any
   const privatePhotos = () => strapi.documents('api::atelier-request-photo.atelier-request-photo' as any) as any
+  const interventions = () => strapi.documents('api::atelier-intervention.atelier-intervention' as any) as any
+  const quotes = () => strapi.documents('api::atelier-quote-version.atelier-quote-version' as any) as any
+  const quoteEvents = () => strapi.documents('api::atelier-quote-event.atelier-quote-event' as any) as any
 
   return {
+    ...createQuoteWorkflow({
+      findUser,
+      findRequest: (query) => requests().findFirst(query),
+      findIntervention: (query) => interventions().findFirst(query),
+      findQuotes: (query) => quotes().findMany(query),
+      transaction: async <T>(work: () => Promise<T>): Promise<T> => {
+        return await strapi.db.transaction(async () => await work())
+      },
+      createEvent: (data) => quoteEvents().create({ data }),
+      createQuote: (data) => quotes().create({ data }),
+      updateQuote: (documentId, data) => quotes().update({ documentId, data }),
+      updateIntervention: (documentId, data) => interventions().update({ documentId, data }),
+      // Use the existing tested notification outbox. Both the message and
+      // notification join the command transaction; no payment or HTTP send here.
+      notify: async ({ requestId, ownerId, ownerEmail, participant, workflowVersion, text }) => {
+        const message = await messages().create({ data: {
+          request: { connect: [{ documentId: requestId }] }, customer: ownerId,
+          author: participant.id, author_kind: participant.kind, body: text,
+          submission_key: `quote:${requestId}:${workflowVersion}`,
+        } })
+        const customer = participant.kind === 'professional'
+        const target = { requestId, recipientKind: customer ? 'customer' as const : 'professional' as const,
+          recipientEmail: customer ? ownerEmail : 'atelier-pro@example.invalid' }
+        await (strapi.documents('api::atelier-notification.atelier-notification' as any) as any).create({
+          data: notificationData(message.documentId, target, process.env),
+        })
+      },
+    }),
     ...createPhotoReader({
       findUser,
       findRequest: (query) => requests().findFirst(query),

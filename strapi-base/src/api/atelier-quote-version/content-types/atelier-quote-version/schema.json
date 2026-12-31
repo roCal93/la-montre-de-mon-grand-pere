@@ -1,0 +1,147 @@
+{
+  "kind": "collectionType",
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "collectionName": "atelier_quote_versions",
+  "info": {
+    "singularName": "atelier-quote-version",
+    "pluralName": "atelier-quote-versions",
+    "displayName": "Version de devis Atelier",
+    "description": "Instantané privé d’un devis, sans modification des lignes après publication."
+  },
+  "attributes": {
+    "quote_key": {
+      "type": "string",
+      "required": true,
+      "maxLength": 48,
+      "private": true,
+      "unique": true
+    },
+    "reference": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64,
+      "private": true
+    },
+    "version": {
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 20,
+      "private": true
+    },
+    "request": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::service-request.service-request",
+      "required": true,
+      "private": true
+    },
+    "intervention": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::atelier-intervention.atelier-intervention",
+      "required": true,
+      "private": true
+    },
+    "customer": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true,
+      "private": true
+    },
+    "customer_watch": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::customer-watch.customer-watch",
+      "required": true,
+      "private": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "sent",
+        "accepted",
+        "refused",
+        "replaced",
+        "expired"
+      ],
+      "required": true,
+      "private": true
+    },
+    "currency": {
+      "type": "enumeration",
+      "enum": [
+        "EUR"
+      ],
+      "required": true,
+      "private": true
+    },
+    "lines": {
+      "type": "json",
+      "required": true,
+      "private": true
+    },
+    "diagnosis": {
+      "type": "text",
+      "required": true,
+      "private": true
+    },
+    "total_cents": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 10000000,
+      "private": true
+    },
+    "forfait_cents": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 10000000,
+      "private": true
+    },
+    "balance_cents": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 10000000,
+      "private": true
+    },
+    "sent_at": {
+      "type": "datetime",
+      "required": true,
+      "private": true
+    },
+    "valid_until": {
+      "type": "datetime",
+      "required": true,
+      "private": true
+    },
+    "decided_at": {
+      "type": "datetime",
+      "private": true
+    },
+    "decision_actor": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": false,
+      "private": true
+    },
+    "decision_note": {
+      "type": "text",
+      "private": true
+    }
+  }
+}
