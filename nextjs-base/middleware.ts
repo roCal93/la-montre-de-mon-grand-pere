@@ -79,44 +79,15 @@ export default async function middleware(req: NextRequest) {
   const nonce = generateNonce()
   const csp = buildCsp(nonce)
 
-  // Run intl middleware first to get its routing decision (locale redirect / cookie).
-  const intlResponse = intlMiddleware(req)
-  const intlStatus = intlResponse.status
+  // Next.js reads the CSP from the request during SSR to nonce its own scripts.
+  // Set both headers before next-intl forwards the request (next or rewrite).
+  req.headers.set('x-nonce', nonce)
+  req.headers.set('x-pathname', pathname)
+  req.headers.set('Content-Security-Policy', csp)
 
-  // If intl wants to redirect (missing locale prefix, etc.), preserve it and add CSP.
-  if (
-    intlStatus === 301 ||
-    intlStatus === 302 ||
-    intlStatus === 307 ||
-    intlStatus === 308
-  ) {
-    intlResponse.headers.set('Content-Security-Policy', csp)
-    return intlResponse
-  }
-
-  // Forward nonce to Server Components via request headers.
-  // NextResponse.next({ request: { headers } }) is the only mechanism Next.js uses
-  // to pass middleware-set data to the RSC render (read via `headers()` in layout).
-  const requestHeaders = new Headers(req.headers)
-  requestHeaders.set('x-nonce', nonce)
-  requestHeaders.set('x-pathname', pathname)
-
-  const response = NextResponse.next({ request: { headers: requestHeaders } })
-
-  // Preserve cookies and other headers set by intl middleware (e.g. NEXT_LOCALE).
-  // Copy cookies through the cookies API so multiple Set-Cookie headers do not get
-  // folded into a single invalid header value.
-  for (const cookie of intlResponse.cookies.getAll()) {
-    response.cookies.set(cookie)
-  }
-
-  intlResponse.headers.forEach((value, key) => {
-    const lowerKey = key.toLowerCase()
-    if (lowerKey !== 'content-security-policy' && lowerKey !== 'set-cookie') {
-      response.headers.append(key, value)
-    }
-  })
-
+  // Keep next-intl's response intact, including locale cookies, rewrites and
+  // internal request-header overrides. The browser needs the same CSP as SSR.
+  const response = intlMiddleware(req)
   response.headers.set('Content-Security-Policy', csp)
   return response
 }
