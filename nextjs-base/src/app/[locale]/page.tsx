@@ -1,15 +1,12 @@
-import { createStrapiClient } from '@/lib/strapi-client'
-import { unstable_cache } from 'next/cache'
+import { getHomePageData } from '@/lib/home-page-data'
 import { getPageSEO } from '@/lib/seo'
 import { cleanImageUrl } from '@/lib/strapi'
 import { getHreflangAlternates } from '@/lib/hreflang'
 import { Layout } from '@/components/layout'
 import { Hero } from '@/components/sections/Hero'
 import { SectionGeneric } from '@/components/sections/SectionGeneric'
-import { PageCollectionResponse, StrapiBlock } from '@/types/strapi'
+import { StrapiBlock } from '@/types/strapi'
 import { DynamicBlock } from '@/types/custom'
-import { DEFAULT_STRAPI_URL } from '@/lib/constants'
-import { PAGE_POPULATE } from '@/lib/page-populate'
 
 type OpeningDay = {
   dayLabel: string
@@ -48,80 +45,6 @@ export const getSharedOpeningDays = (sections: unknown[]): OpeningDay[] => {
   return []
 }
 
-const fetchHomePageData = async (locale: string, isDraft: boolean) => {
-  const apiToken = isDraft
-    ? process.env.STRAPI_PREVIEW_TOKEN || process.env.STRAPI_API_TOKEN
-    : process.env.STRAPI_API_TOKEN
-
-  const client = createStrapiClient({
-    apiUrl: process.env.NEXT_PUBLIC_STRAPI_URL || DEFAULT_STRAPI_URL,
-    apiToken,
-  })
-
-  let res: PageCollectionResponse = await client.findMany('pages', {
-    filters: { slug: { $eq: 'home' } },
-    fields: [
-      'title',
-      'hideTitle',
-      'slug',
-      'seoTitle',
-      'seoDescription',
-      'noIndex',
-      'locale',
-    ],
-    populate: PAGE_POPULATE,
-    locale,
-    publicationState: isDraft ? 'preview' : 'live',
-  })
-
-  // Fallback to 'fr' if not found
-  if (!res.data || res.data.length === 0) {
-    res = await client.findMany('pages', {
-      filters: { slug: { $eq: 'home' } },
-      fields: [
-        'title',
-        'hideTitle',
-        'slug',
-        'seoTitle',
-        'seoDescription',
-        'noIndex',
-        'locale',
-      ],
-      populate: PAGE_POPULATE,
-      locale: 'fr',
-      publicationState: isDraft ? 'preview' : 'live',
-    })
-  }
-
-  // If still no data, return fallback
-  if (!res.data || res.data.length === 0) {
-    return {
-      data: [
-        {
-          id: 1,
-          documentId: 'fallback-home',
-          title: 'Bienvenue',
-          slug: 'home',
-          seoTitle: 'Accueil',
-          seoDescription: [
-            {
-              type: 'paragraph',
-              children: [{ type: 'text', text: "Page d'accueil" }],
-            },
-          ],
-          noIndex: false,
-          locale: locale,
-          sections: [],
-          seoImage: undefined,
-        },
-      ],
-      meta: { pagination: { page: 1, pageSize: 1, pageCount: 1, total: 1 } },
-    } as PageCollectionResponse
-  }
-
-  return res
-}
-
 // Normalize container width coming from Strapi to the allowed values
 export const normalizeContainerWidth = (
   width: unknown
@@ -152,12 +75,6 @@ export function buildHomeImagePreloadLinks(
     }))
 }
 
-const getHomePageData = unstable_cache(
-  async (locale: string) => fetchHomePageData(locale, false),
-  ['home-page', PAGE_POPULATE],
-  { revalidate: 3600, tags: ['strapi-pages'] }
-)
-
 export async function generateMetadata({
   params,
 }: {
@@ -166,7 +83,7 @@ export async function generateMetadata({
   const { locale } = await params
 
   // Fetch home data to get the first image for preload
-  const res = await getHomePageData(locale)
+  const res = await getHomePageData(locale, false)
   const page = res?.data?.[0]
   const firstBlock = page?.sections?.[0]?.blocks?.[0] as
     | {
@@ -218,9 +135,7 @@ export default async function HomeLocale({
   const isDraft = sparams?.draft === 'true'
 
   // Bypass cache when Draft Mode is enabled (preview mode) regardless of draft/published status
-  const res = isDraft
-    ? await fetchHomePageData(locale, true)
-    : await getHomePageData(locale)
+  const res = await getHomePageData(locale, isDraft)
 
   const page = res?.data?.[0]
 
